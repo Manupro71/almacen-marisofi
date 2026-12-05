@@ -1,0 +1,63 @@
+use marisofi_inventario::app::build_router;
+use marisofi_inventario::db::{init_db, AppState};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "marisofi_inventario=info,tower_http=info".into()),
+        )
+        .with(tracing_subscriber::fmt::layer())
+        .init();
+
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8080);
+
+    let data_dir = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "data".to_string()));
+    let db_path = data_dir.join("marisofi.db");
+    let uploads_dir = data_dir.join("uploads");
+    let backups_dir = PathBuf::from(
+        std::env::var("BACKUPS_DIR").unwrap_or_else(|_| "backups".to_string()),
+    );
+    let static_dir = PathBuf::from(
+        std::env::var("STATIC_DIR").unwrap_or_else(|_| "static".to_string()),
+    );
+
+    std::fs::create_dir_all(&uploads_dir).expect("No se pudo crear carpeta data/uploads");
+    std::fs::create_dir_all(&backups_dir).expect("No se pudo crear carpeta backups");
+
+    let conn = init_db(&db_path).expect("Error inicializando la base de datos SQLite");
+    let state = AppState {
+        db: Arc::new(Mutex::new(conn)),
+        db_path,
+        uploads_dir,
+        backups_dir,
+    };
+
+    let router = build_router(state, static_dir);
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
+
+    println!("============================================================");
+    println!("  ALMACÉN MARISOFI — Sistema de Inventarios (Rust v{})", env!("CARGO_PKG_VERSION"));
+    println!("============================================================");
+    println!("  En este equipo : http://localhost:{}", port);
+    if let Ok(ip) = local_ip_address::local_ip() {
+        println!("  En tu celular  : http://{}:{}  (mismo Wi-Fi)", ip, port);
+    }
+    println!("  Base de datos  : data/marisofi.db");
+    println!("============================================================");
+
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .expect("No se pudo abrir el puerto especificado");
+    axum::serve(listener, router)
+        .await
+        .expect("Error ejecutando el servidor web");
+}

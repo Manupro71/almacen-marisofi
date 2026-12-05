@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#7c1d43">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Almacén Marisofi · Inventario de Vestuarios</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-logo" aria-hidden="true">M</div>
+        <div>
+          <h1 id="headerStoreName">Almacén Marisofi</h1>
+          <p class="subtitle">Vestuarios de Baile · Rust Engine</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btnQuickAdd" title="Nuevo vestuario" aria-label="Nuevo vestuario">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button class="icon-btn" id="btnSettings" title="Ajustes y Respaldo" aria-label="Ajustes y Respaldo">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="main-content">
+      <!-- TAB 1: INICIO / DASHBOARD -->
+      <section id="tab-inicio" class="tab-panel active">
+        <div class="hero-card">
+          <div class="hero-top">
+            <div>
+              <span class="hero-label">Ingresos del Mes</span>
+              <div class="hero-amount" id="kpiIngresosMes">$0</div>
+            </div>
+            <div class="hero-today">
+              <span>Hoy</span>
+              <strong id="kpiIngresosHoy">$0</strong>
+            </div>
+          </div>
+          <div class="hero-actions">
+            <button class="btn-gold" id="btnHeroAlquilar">Nueva Factura de Alquiler</button>
+            <button class="btn-ghost-light" id="btnHeroVestuario">+ Vestuario</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Vestuarios</span>
+            <strong class="kpi-value" id="kpiVestuarios">0</strong>
+            <span class="kpi-sub" id="kpiUnidades">0 disponibles</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Alquilados</span>
+            <strong class="kpi-value accent" id="kpiAlquiladas">0</strong>
+            <span class="kpi-sub" id="kpiActivos">0 facturas activas</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Vencidos</span>
+            <strong class="kpi-value danger" id="kpiVencidos">0</strong>
+            <span class="kpi-sub" id="kpiVencenHoy">0 vencen hoy</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Stock Bajo</span>
+            <strong class="kpi-value warn" id="kpiStockBajo">0</strong>
+            <span class="kpi-sub">≤ 2 unidades</span>
+          </div>
+        </div>
+
+        <div class="section-block" id="alertasDevolucionBlock">
+          <div class="section-header">
+            <h2>Devoluciones Pendientes / Vencidas</h2>
+            <button class="link-btn" data-goto="facturas">Ver todas</button>
+          </div>
+          <div id="alertasDevolucionList" class="stack-list"></div>
+        </div>
+
+        <div class="section-block">
+          <div class="section-header">
+            <h2>Alertas de Stock Bajo</h2>
+            <button class="link-btn" data-goto="vestuarios">Ir al catálogo</button>
+          </div>
+          <div id="alertasStockList" class="stack-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: VESTUARIOS -->
+      <section id="tab-vestuarios" class="tab-panel">
+        <div class="search-bar">
+          <input type="search" id="searchVestuarios" placeholder="Buscar vestuario, código, color...">
+          <button class="btn-primary btn-sm" id="btnNuevoVestuario">+ Nuevo</button>
+        </div>
+
+        <div class="filter-pills" id="categoriaFilters">
+          <button class="pill active" data-cat="Todas">Todas</button>
+          <button class="pill" data-cat="Folclor">Folclor</button>
+          <button class="pill" data-cat="Salsa">Salsa</button>
+          <button class="pill" data-cat="Ballet">Ballet</button>
+          <button class="pill" data-cat="Contemporáneo">Contemporáneo</button>
+          <button class="pill" data-cat="Urbano">Urbano</button>
+          <button class="pill" data-cat="Flamenco">Flamenco</button>
+          <button class="pill" data-cat="Gala">Gala</button>
+          <button class="pill" data-cat="Típico">Típico</button>
+          <button class="pill" data-cat="Otro">Otro</button>
+        </div>
+
+        <div class="toggle-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="soloDisponiblesCheck">
+            <span>Mostrar solo disponibles para alquilar</span>
+          </label>
+          <span class="count-badge" id="vestuariosCount">0 vestuarios</span>
+        </div>
+
+        <div id="vestuariosList" class="costume-list"></div>
+      </section>
+
+      <!-- TAB 3: ALQUILAR / FACTURAR -->
+      <section id="tab-alquilar" class="tab-panel">
+        <div class="card-block">
+          <div class="section-header">
+            <h2>1. Vestuarios a Alquilar</h2>
+            <button class="btn-outline btn-sm" id="btnAgregarAlCarrito">+ Elegir del catálogo</button>
+          </div>
+          <div id="carritoList" class="stack-list"></div>
+        </div>
+
+        <form id="formFactura" class="card-block">
+          <h2>2. Datos de Factura Electrónica</h2>
+          <div class="store-badge-preview">
+            <strong>Almacén emisor:</strong> <span id="previewStoreName">Almacén Marisofi</span>
+          </div>
+
+          <div class="form-group">
+            <label for="fClienteNombre">Nombre del cliente *</label>
+            <input type="text" id="fClienteNombre" required placeholder="Ej. Valentina Gómez">
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="fClienteTel">Teléfono / WhatsApp</label>
+              <input type="tel" id="fClienteTel" placeholder="Ej. 3001234567">
+            </div>
+            <div class="form-group">
+              <label for="fClienteDoc">Documento / Cédula</label>
+              <input type="text" id="fClienteDoc" placeholder="Opcional">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="fFechaAlquiler">Fecha de alquiler *</label>
+              <input type="date" id="fFechaAlquiler" required>
+            </div>
+            <div class="form-group">
+              <label for="fFechaDevolucion">Fecha para devolver *</label>
+              <input type="date" id="fFechaDevolucion" required>
+            </div>
+          </div>
+
+          <div class="quick-dates">
+            <span>Devolución rápida:</span>
+            <button type="button" class="chip" data-days="1">+1 día</button>
+            <button type="button" class="chip" data-days="2">+2 días</button>
+            <button type="button" class="chip" data-days="3">+3 días</button>
+            <button type="button" class="chip" data-days="7">+7 días</button>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="fDescuento">Descuento</label>
+              <input type="number" id="fDescuento" min="0" step="any" value="0">
+            </div>
+            <div class="form-group">
+              <label for="fDeposito">Depósito / Garantía</label>
+              <input type="number" id="fDeposito" min="0" step="any" placeholder="Auto">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="fNotas">Notas / Observaciones</label>
+            <textarea id="fNotas" rows="2" placeholder="Ej. Incluye accesorios, tocado o zapatos..."></textarea>
+          </div>
+
+          <div class="summary-box">
+            <div class="summary-line"><span>Prendas seleccionadas</span><strong id="sumPrendas">0</strong></div>
+            <div class="summary-line"><span>Subtotal</span><strong id="sumSubtotal">$0</strong></div>
+            <div class="summary-line"><span>Depósito sugerido</span><strong id="sumDeposito">$0</strong></div>
+            <div class="summary-line total"><span>Total a Pagar</span><strong id="sumTotal">$0</strong></div>
+          </div>
+
+          <button type="submit" class="btn-primary btn-block btn-lg" id="btnEmitirFactura">
+            Generar Factura Electrónica
+          </button>
+        </form>
+      </section>
+
+      <!-- TAB 4: FACTURAS -->
+      <section id="tab-facturas" class="tab-panel">
+        <div class="search-bar">
+          <input type="search" id="searchFacturas" placeholder="Buscar factura, cliente o vestuario...">
+        </div>
+
+        <div class="filter-pills" id="estadoFacturasFilters">
+          <button class="pill active" data-estado="TODOS">Todas</button>
+          <button class="pill" data-estado="ACTIVO">Activas</button>
+          <button class="pill" data-estado="VENCIDO">Vencidas</button>
+          <button class="pill" data-estado="DEVUELTO">Devueltas</button>
+          <button class="pill" data-estado="ANULADO">Anuladas</button>
+        </div>
+
+        <div id="facturasList" class="stack-list"></div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button class="nav-item active" data-tab="inicio">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span>Inicio</span>
+      </button>
+      <button class="nav-item" data-tab="vestuarios">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
+        <span>Vestuarios</span>
+      </button>
+      <button class="nav-item" data-tab="alquilar">
+        <div class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+          <span class="nav-badge hidden" id="cartBadge">0</span>
+        </div>
+        <span>Alquilar</span>
+      </button>
+      <button class="nav-item" data-tab="facturas">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span>Facturas</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: Crear / Editar Vestuario -->
+  <div class="modal-backdrop hidden" id="modalVestuario">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modalVestuarioTitle">Nuevo Vestuario</h3>
+        <button class="close-btn" data-close="modalVestuario">&times;</button>
+      </div>
+      <form id="formVestuario" class="modal-body">
+        <input type="hidden" id="vId">
+        <div class="form-group">
+          <label for="vNombre">Nombre del vestuario *</label>
+          <input type="text" id="vNombre" required placeholder="Ej. Traje Salsa Lentejuelas Dorado">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="vCodigo">Código (auto si vacío)</label>
+            <input type="text" id="vCodigo" placeholder="Ej. VES-0001">
+          </div>
+          <div class="form-group">
+            <label for="vCategoria">Categoría *</label>
+            <select id="vCategoria">
+              <option value="Folclor">Folclor</option>
+              <option value="Salsa">Salsa</option>
+              <option value="Ballet">Ballet</option>
+              <option value="Contemporáneo">Contemporáneo</option>
+              <option value="Urbano">Urbano</option>
+              <option value="Flamenco">Flamenco</option>
+              <option value="Gala">Gala</option>
+              <option value="Típico">Típico</option>
+              <option value="Otro">Otro</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="vTalla">Talla *</label>
+            <select id="vTalla">
+              <option value="Infantil">Infantil</option>
+              <option value="XS">XS</option>
+              <option value="S">S</option>
+              <option value="M" selected>M</option>
+              <option value="L">L</option>
+              <option value="XL">XL</option>
+              <option value="Única">Única</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="vColor">Color</label>
+            <input type="text" id="vColor" placeholder="Ej. Rojo / Dorado">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="vPrecio">Precio alquiler *</label>
+            <input type="number" id="vPrecio" min="0" step="any" required placeholder="0">
+          </div>
+          <div class="form-group">
+            <label for="vDeposito">Depósito sugerido</label>
+            <input type="number" id="vDeposito" min="0" step="any" value="0">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="vStockTotal">Stock total *</label>
+            <input type="number" id="vStockTotal" min="0" step="1" required value="1">
+          </div>
+          <div class="form-group" id="groupStockDisp" style="display:none;">
+            <label for="vStockDisp">Stock disponible</label>
+            <input type="number" id="vStockDisp" min="0" step="1">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="vFotoInput">Foto del vestuario (opcional)</label>
+          <input type="file" id="vFotoInput" accept="image/*" capture="environment">
+          <input type="hidden" id="vImagenUrl">
+          <div id="vFotoPreview" class="photo-preview hidden"></div>
+        </div>
+        <div class="form-group">
+          <label for="vDescripcion">Descripción / Accesorios incluidos</label>
+          <textarea id="vDescripcion" rows="2" placeholder="Detalles, piezas que incluye, cuidados..."></textarea>
+        </div>
+        <div class="modal-footer-actions">
+          <button type="submit" class="btn-primary btn-block">Guardar Vestuario</button>
+          <button type="button" class="btn-danger-outline btn-block hidden" id="btnEliminarVestuarioModal">Eliminar Vestuario</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Ajuste Rápido de Precio y Stock -->
+  <div class="modal-backdrop hidden" id="modalAjuste">
+    <div class="modal-sheet compact">
+      <div class="modal-header">
+        <h3>Ajuste Rápido</h3>
+        <button class="close-btn" data-close="modalAjuste">&times;</button>
+      </div>
+      <form id="formAjuste" class="modal-body">
+        <input type="hidden" id="aId">
+        <p id="aNombre" class="muted-title"></p>
+        <div class="form-group">
+          <label for="aPrecio">Nuevo precio de alquiler</label>
+          <input type="number" id="aPrecio" min="0" step="any" required>
+        </div>
+        <div class="form-group">
+          <label for="aStockDisp">Stock disponible actual</label>
+          <div class="stepper">
+            <button type="button" class="step-btn" id="aMinus">-</button>
+            <input type="number" id="aStockDisp" min="0" step="1" required>
+            <button type="button" class="step-btn" id="aPlus">+</button>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary btn-block">Aplicar Cambios</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Selector Rápido de Vestuarios para Alquiler -->
+  <div class="modal-backdrop hidden" id="modalPicker">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Elegir Vestuarios</h3>
+        <button class="close-btn" data-close="modalPicker">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="search" id="searchPicker" class="picker-search" placeholder="Buscar vestuario disponible...">
+        <div id="pickerList" class="stack-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Visor de Factura Electrónica -->
+  <div class="modal-backdrop hidden" id="modalFactura">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modalFacturaTitle">Factura Electrónica</h3>
+        <button class="close-btn" data-close="modalFactura">&times;</button>
+      </div>
+      <div class="modal-body" id="modalFacturaContent"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Ajustes del Almacén, Respaldo y Exportación -->
+  <div class="modal-backdrop hidden" id="modalSettings">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3>Ajustes y Mantenimiento</h3>
+        <button class="close-btn" data-close="modalSettings">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="formSettings">
+          <div class="form-group">
+            <label for="cfgNombre">Nombre del Almacén</label>
+            <input type="text" id="cfgNombre" required>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="cfgNit">NIT / RUT</label>
+              <input type="text" id="cfgNit" placeholder="Opcional">
+            </div>
+            <div class="form-group">
+              <label for="cfgTel">Teléfono</label>
+              <input type="tel" id="cfgTel" placeholder="Opcional">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="cfgDir">Dirección</label>
+            <input type="text" id="cfgDir" placeholder="Opcional">
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="cfgMoneda">Símbolo moneda</label>
+              <input type="text" id="cfgMoneda" value="$" maxlength="5">
+            </div>
+            <div class="form-group">
+              <label for="cfgPrefijo">Prefijo facturas</label>
+              <input type="text" id="cfgPrefijo" value="FAC" maxlength="10">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="cfgPie">Mensaje al pie de factura</label>
+            <textarea id="cfgPie" rows="2"></textarea>
+          </div>
+          <button type="submit" class="btn-primary btn-block">Guardar Configuración</button>
+        </form>
+
+        <hr class="divider">
+        <h4 class="subhead">Respaldo y Exportación</h4>
+        <div class="maintenance-grid">
+          <button type="button" class="btn-outline" id="btnCrearBackup">Crear Respaldo BD</button>
+          <a class="btn-outline text-center" href="/api/exportar/inventario.csv" download>Exportar Inventario CSV</a>
+          <a class="btn-outline text-center" href="/api/exportar/facturas.csv" download>Exportar Facturas CSV</a>
+        </div>
+        <p class="version-note" id="versionNote">Motor Rust · SQLite con migraciones automáticas</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
