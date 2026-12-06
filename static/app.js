@@ -1118,10 +1118,19 @@ function initEvents() {
     });
   });
 
-  // Login & Logout (bloqueo anti-doble clic)
+  // Mostrar/ocultar contraseña en login
+  $('btnTogglePass').addEventListener('click', () => {
+    const input = $('loginPass');
+    input.type = input.type === 'password' ? 'text' : 'password';
+  });
+
+  // Login & Logout (bloqueo anti-doble clic, sin prellenar datos)
   $('formLogin').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('btnLoginSubmit');
+    const errBox = $('loginErrorBox');
+    const card = $('loginCard');
+    errBox.classList.add('hidden');
     await withActionLock('login', btn, 'Verificando...', async () => {
       try {
         await api('/api/auth/login', {
@@ -1132,15 +1141,23 @@ function initEvents() {
             password: $('loginPass').value,
           }),
         });
+        $('loginUser').value = '';
         $('loginPass').value = '';
+        $('loginPass').type = 'password';
         $('loginOverlay').classList.add('hidden');
+        $('appShell').classList.remove('hidden');
         $('btnLogout').classList.remove('hidden');
         showToast('Bienvenido a Almacén Marisofi');
         await loadConfiguracion();
         loadDashboard();
         renderCarrito();
       } catch (err) {
-        showToast(err.message, true);
+        errBox.textContent = err.message || 'Usuario o contraseña incorrectos';
+        errBox.classList.remove('hidden');
+        card.classList.remove('shake');
+        void card.offsetWidth;
+        card.classList.add('shake');
+        $('loginPass').value = '';
       }
     });
   });
@@ -1148,6 +1165,10 @@ function initEvents() {
   $('btnLogout').addEventListener('click', async () => {
     await api('/api/auth/logout', { method: 'POST' });
     closeModal('modalSettings');
+    $('loginUser').value = '';
+    $('loginPass').value = '';
+    $('loginErrorBox').classList.add('hidden');
+    $('appShell').classList.add('hidden');
     $('loginOverlay').classList.remove('hidden');
     showToast('Sesión cerrada');
   });
@@ -1188,14 +1209,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const auth = await api('/api/auth/status');
     if (auth.enabled && !auth.authenticated) {
+      $('loginUser').value = '';
+      $('loginPass').value = '';
+      $('appShell').classList.add('hidden');
       $('loginOverlay').classList.remove('hidden');
     } else {
       if (auth.enabled) $('btnLogout').classList.remove('hidden');
+      $('appShell').classList.remove('hidden');
       await loadConfiguracion();
       loadDashboard();
       renderCarrito();
     }
   } catch {
+    $('appShell').classList.remove('hidden');
     await loadConfiguracion();
     loadDashboard();
     renderCarrito();

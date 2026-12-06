@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell hidden" id="appShell">
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand-wrap">
@@ -455,23 +455,51 @@
     </div>
   </div>
 
-  <!-- LOGIN OVERLAY (solo activo cuando ADMIN_PASSWORD está configurado en el servidor) -->
-  <div id="loginOverlay" class="login-overlay hidden">
-    <div class="login-card">
-      <div class="brand-logo login-logo">M</div>
-      <h2>Almacén Marisofi</h2>
-      <p class="login-sub">Inicia sesión para gestionar el inventario y las facturas electrónicas</p>
-      <form id="formLogin">
+  <!-- LOGIN OVERLAY (pantalla completa protegida cuando ADMIN_PASSWORD está activo) -->
+  <div id="loginOverlay" class="login-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="login-glow login-glow-1" aria-hidden="true"></div>
+    <div class="login-glow login-glow-2" aria-hidden="true"></div>
+    <div class="login-card" id="loginCard">
+      <div class="login-brand">
+        <div class="brand-logo login-logo">M</div>
+        <span class="login-pill">Acceso Personal Autorizado</span>
+        <h2 id="loginTitle">Almacén Marisofi</h2>
+        <p class="login-sub">Gestión de Inventarios y Facturación de Vestuarios</p>
+      </div>
+
+      <div id="loginErrorBox" class="login-error hidden" role="alert"></div>
+
+      <form id="formLogin" autocomplete="off">
         <div class="form-group">
           <label for="loginUser">Usuario</label>
-          <input type="text" id="loginUser" value="marisofi" autocomplete="username" required>
+          <div class="input-icon-wrap">
+            <span class="input-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </span>
+            <input type="text" id="loginUser" value="" autocomplete="off" autocapitalize="none" spellcheck="false" required placeholder="Ingresa tu usuario">
+          </div>
         </div>
+
         <div class="form-group">
           <label for="loginPass">Contraseña</label>
-          <input type="password" id="loginPass" autocomplete="current-password" required placeholder="••••••••">
+          <div class="input-icon-wrap">
+            <span class="input-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </span>
+            <input type="password" id="loginPass" value="" autocomplete="new-password" required placeholder="Ingresa tu contraseña">
+            <button type="button" class="toggle-pass-btn" id="btnTogglePass" aria-label="Mostrar u ocultar contraseña" title="Mostrar u ocultar contraseña">
+              <svg id="eyeIcon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
-        <button type="submit" class="btn-primary btn-block btn-lg" id="btnLoginSubmit">Entrar</button>
+
+        <button type="submit" class="btn-login-submit" id="btnLoginSubmit">Iniciar Sesión</button>
       </form>
+
+      <div class="login-footer">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Conexión cifrada · Almacén Marisofi</span>
+      </div>
     </div>
   </div>
 
