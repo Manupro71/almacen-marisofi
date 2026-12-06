@@ -771,11 +771,12 @@ button:disabled,
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   z-index: 40;
 }
 
 .nav-item {
+  min-width: 0;
   background: none;
   border: none;
   color: var(--muted);
@@ -784,7 +785,7 @@ button:disabled,
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   cursor: pointer;
 }

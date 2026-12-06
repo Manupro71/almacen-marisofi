@@ -1,0 +1,176 @@
+========================================================================
+       GUÍA DE CAPACITACIÓN DEL PERSONAL — ALMACÉN MARISOFI v2.0.0
+  Sistema de Inventarios, Catálogo de Clientes y Facturación DIAN (Alegra)
+========================================================================
+
+1. LOS DOS ENLACES DEL SISTEMA (¡MUY IMPORTANTE!)
+------------------------------------------------------------------------
+A partir de la versión v2.0.0, el sistema cuenta con DOS enlaces distintos
+según quién vaya a entrar:
+
+  A) ENLACE PARA ADMINISTRADORES / PERSONAL DEL ALMACÉN:
+     https://tu-enlace-de-render.onrender.com
+     - Protegido con usuario y contraseña.
+     - Solo debe usarse por el personal autorizado del almacén.
+     - Desde aquí se controla el inventario, las solicitudes de clientes,
+       los alquileres, devoluciones, pagos y la facturación DIAN (Alegra).
+
+  B) ENLACE PÚBLICO PARA CLIENTES / USUARIOS:
+     https://tu-enlace-de-render.onrender.com/catalogo
+     - NO pide usuario ni contraseña.
+     - Este es el enlace que debes compartir por WhatsApp, Instagram,
+       Facebook o poner en tus estados.
+     - Desde aquí los clientes pueden ver los vestuarios disponibles en
+       tiempo real (fotos, tallas, precios) y enviar solicitudes para
+       agendar su alquiler.
+
+  * Tip: Dentro del panel de administradores (pestaña Inicio o Ajustes)
+    hay un botón "Copiar link" para copiar el enlace del catálogo en 1 toque.
+
+
+2. CÓMO INSTALAR EL PANEL EN EL CELULAR DEL PERSONAL
+------------------------------------------------------------------------
+1. Abre el enlace de ADMINISTRADORES en Chrome (Android) o Safari (iPhone).
+2. Inicia sesión con el usuario y contraseña entregados por administración
+   (la sesión dura 30 días).
+3. Para instalarlo como app:
+   - Android (Chrome): toca los 3 puntos (arriba derecha) ->
+     "Agregar a pantalla de inicio" o "Instalar aplicación".
+   - iPhone (Safari): toca el botón Compartir (abajo al centro) ->
+     "Agregar a inicio".
+
+
+3. LAS 5 PESTAÑAS DEL PANEL ADMINISTRATIVO
+------------------------------------------------------------------------
+- INICIO:
+  Resumen de ingresos del mes y del día, botón para copiar/abrir el
+  catálogo público, alerta de solicitudes pendientes de clientes,
+  devoluciones vencidas y alertas de stock bajo.
+
+- VESTUARIOS:
+  Catálogo interno completo para buscar, crear nuevos vestuarios,
+  subir fotos con la cámara, ajustar precio/stock o eliminar prendas.
+
+- SOLICITUDES:
+  Bandeja donde llegan todos los agendamientos que los clientes envían
+  desde el enlace público (/catalogo). Muestra un contador rojo/dorado
+  cuando hay solicitudes pendientes por revisar.
+
+- ALQUILAR:
+  Carrito para armar un alquiler presencial en el almacén y generar
+  la factura de alquiler.
+
+- FACTURAS:
+  Historial de todas las facturas activas, vencidas, devueltas o anuladas,
+  su estado de pago (Nequi/Wompi) y su estado ante la DIAN (Alegra).
+
+
+4. CÓMO GESTIONAR VESTUARIOS (CREAR, EDITAR Y AJUSTAR STOCK)
+------------------------------------------------------------------------
+- Crear vestuario nuevo:
+  1. Ve a "Vestuarios" -> toca "+ Nuevo" (o el botón "+" arriba).
+  2. Ingresa Nombre, Categoría, Talla, Color, Precio de alquiler,
+     Depósito sugerido y Stock total (el código se genera automático si
+     lo dejas vacío).
+  3. Opcional: toma o sube la foto del vestuario (aparecerá también en
+     el catálogo público de clientes).
+  4. Toca "Guardar Vestuario".
+
+- Ajuste rápido de precio o stock:
+  En la tarjeta del vestuario toca "Precio / Stock", usa "-" o "+" o
+  cambia el precio y toca "Aplicar Cambios".
+
+- Eliminar vestuario:
+  Toca "Editar" -> al final encontrarás "Eliminar Vestuario".
+  Nota: No se puede eliminar un vestuario que tenga un alquiler activo.
+
+
+5. CÓMO FUNCIONA EL PORTAL DE CLIENTES (/catalogo) Y LAS SOLICITUDES
+------------------------------------------------------------------------
+Lo que hace el cliente en /catalogo:
+1. Explora los vestuarios disponibles, filtra por categoría o talla y
+   toca "+ Solicitar" en las prendas que desea.
+2. Toca "Agendar / Solicitar", ingresa su nombre, celular/WhatsApp,
+   fechas (cuándo lo necesita y cuándo lo devuelve) y notas opcionales.
+3. Al enviar, el sistema le entrega un código (ej. SOL-2026-0001) y un
+   botón opcional para avisar por WhatsApp al almacén.
+4. IMPORTANTE: Mientras la solicitud está en estado PENDIENTE, el stock
+   NO se descuenta todavía.
+
+Lo que hace el personal en la pestaña "Solicitudes":
+1. Abre la solicitud pendiente y revisa fechas, prendas y datos del cliente.
+2. Si todo está bien, toca:
+   "✓ Aprobar y Convertir en Alquiler / Factura"
+   - El sistema descuenta el stock automáticamente.
+   - Crea la factura real del cliente y la abre de inmediato para
+     enviarla por WhatsApp o emitirla ante la DIAN.
+3. Si no hay disponibilidad o el cliente canceló, toca "Rechazar Solicitud".
+4. El cliente puede consultar en /catalogo -> "Mi Solicitud" con su código
+   SOL-AAAA-XXXX si su reserva fue aprobada o rechazada.
+
+
+6. CÓMO ALQUILAR EN EL ALMACÉN Y REGISTRAR DEVOLUCIONES
+------------------------------------------------------------------------
+Alquiler presencial:
+1. En "Vestuarios" toca "Alquilar" en cada prenda (o en "Alquilar" ->
+   "+ Elegir del catálogo").
+2. Completa los datos del cliente (Nombre, WhatsApp, Tipo/Número de
+   documento y Correo electrónico si requiere factura DIAN).
+3. Elige Fecha de alquiler y Fecha para devolver (atajos +1, +2, +3, +7).
+4. Toca "Generar Factura Electrónica":
+   - Descuenta el stock automáticamente.
+   - Permite enviar al WhatsApp del cliente, imprimir/guardar PDF y
+     gestionar el pago (Nequi / Wompi).
+
+Devolución de vestuarios (¡MUY IMPORTANTE!):
+1. Abre la factura desde "Facturas" o desde las alertas en "Inicio".
+2. Verifica que las prendas regresen completas y en buen estado.
+3. Toca el botón verde "Marcar como Devuelto (Reponer Stock)".
+4. Las prendas vuelven a quedar disponibles de inmediato tanto en el
+   panel admin como en el catálogo público (/catalogo).
+
+
+7. FACTURACIÓN ELECTRÓNICA DIAN CON ALEGRA
+------------------------------------------------------------------------
+Configuración inicial (solo se hace UNA vez en Ajustes ⚙️):
+1. Entra a tu cuenta de Alegra -> Configuración -> Integraciones -> API
+   y copia tu Correo y Token API.
+2. En Almacén Marisofi ve a Ajustes (⚙️) -> sección
+   "Facturación Electrónica DIAN (Alegra)".
+3. Ingresa tu Correo de Alegra y tu Token API (o configúralos en Render
+   como ALEGRA_EMAIL y ALEGRA_TOKEN).
+4. Toca "Probar Conexión y Cargar Catálogos de Alegra":
+   - Verificará tu empresa y NIT.
+   - Cargará tus resoluciones DIAN, ítems/servicios e impuestos.
+5. Elige tu resolución electrónica DIAN (opcional, si la dejas vacía usa
+   la preferida), indica si manejan IVA o no (por defecto sin IVA) y
+   guarda la configuración.
+
+Cómo emitir una factura ante la DIAN (bajo demanda):
+1. Abre cualquier factura en la pestaña "Facturas".
+2. En el bloque azul "Facturación Electrónica DIAN (Alegra)", toca:
+   "Emitir Factura DIAN (Alegra)".
+3. Verifica los datos fiscales del cliente:
+   - Tipo de documento (CC, NIT, CE, TI, PP) y número
+     (si queda vacío, se emite a Consumidor Final 222222222222).
+   - Correo electrónico del cliente (para envío del documento DIAN).
+   - Forma de pago (Contado o Crédito) y Método de pago.
+   - Confirma si aplica IVA y si se timbra ante la DIAN.
+4. Toca "Enviar y Emitir en Alegra (DIAN)".
+5. El sistema guardará el Número DIAN, el CUFE y los enlaces directos al
+   PDF y XML oficiales. Si la DIAN tarda unos segundos en devolver el PDF,
+   puedes tocar "Actualizar DIAN" para refrescarlo.
+
+
+8. RUTINA DIARIA RECOMENDADA PARA EL EQUIPO
+------------------------------------------------------------------------
+- Mañana: revisar "Inicio" para ver solicitudes pendientes de clientes y
+  devoluciones que vencen hoy o están vencidas.
+- Durante el día: aprobar solicitudes de /catalogo, registrar alquileres
+  y marcar devoluciones apenas entreguen las prendas.
+- Cierre o reportes: desde Ajustes (⚙️) puedes exportar a Excel (CSV)
+  todo el inventario y todas las facturas (incluyendo número DIAN y CUFE).
+
+========================================================================
+                 ALMACÉN MARISOFI — v2.0.0 (Rust Engine)
+========================================================================
