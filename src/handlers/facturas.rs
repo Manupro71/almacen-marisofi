@@ -1,8 +1,11 @@
-use crate::db::{get_configuracion, AppState, DbBackend, DbVal};
+use crate::alegra::{AlegraClient, AlegraEmitOptions};
+use crate::db::{
+    get_alegra_credentials, get_configuracion_state, AppState, DbBackend, DbVal,
+};
 use crate::error::AppError;
 use crate::models::{
-    ActualizarPagoRequest, CrearFactura, DevolverFacturaRequest, Factura, FacturaItem,
-    FiltroFacturas,
+    ActualizarPagoRequest, CrearFactura, DevolverFacturaRequest, EmitirAlegraRequest, Factura,
+    FacturaItem, FiltroFacturas,
 };
 use crate::pagos;
 use axum::{
@@ -27,7 +30,9 @@ pub async fn cargar_factura_por_id(db: &DbBackend, id: i64) -> Result<Factura, A
                     telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
                     cliente_documento, fecha_alquiler, fecha_devolucion, fecha_devuelto_real,
                     estado, subtotal, descuento, deposito_total, total, notas, creado_en,
-                    link_pago, pago_estado, wompi_link_id, pago_metodo, pago_referencia, pago_fecha
+                    link_pago, pago_estado, wompi_link_id, pago_metodo, pago_referencia, pago_fecha,
+                    cliente_tipo_doc, cliente_email, alegra_id, alegra_numero, alegra_cufe,
+                    alegra_estado, alegra_pdf_url, alegra_xml_url, alegra_error, alegra_emitida_en
              FROM facturas WHERE id = ?1",
             vec![DbVal::Int(id)],
         )
@@ -49,6 +54,8 @@ pub async fn cargar_factura_por_id(db: &DbBackend, id: i64) -> Result<Factura, A
         cliente_nombre: row.string(7)?,
         cliente_telefono: row.string(8)?,
         cliente_documento: row.string(9)?,
+        cliente_tipo_doc: row.string(26)?,
+        cliente_email: row.string(27)?,
         fecha_alquiler: row.string(10)?,
         fecha_devolucion,
         fecha_devuelto_real: row.opt_string(12)?,
@@ -66,6 +73,14 @@ pub async fn cargar_factura_por_id(db: &DbBackend, id: i64) -> Result<Factura, A
         pago_metodo: row.string(23)?,
         pago_referencia: row.string(24)?,
         pago_fecha: row.opt_string(25)?,
+        alegra_id: row.string(28)?,
+        alegra_numero: row.string(29)?,
+        alegra_cufe: row.string(30)?,
+        alegra_estado: row.string(31)?,
+        alegra_pdf_url: row.string(32)?,
+        alegra_xml_url: row.string(33)?,
+        alegra_error: row.string(34)?,
+        alegra_emitida_en: row.opt_string(35)?,
         items: Vec::new(),
     };
 
@@ -156,6 +171,14 @@ pub async fn crear_factura(
     State(state): State<AppState>,
     Json(payload): Json<CrearFactura>,
 ) -> Result<(StatusCode, Json<Factura>), AppError> {
+    let (status, factura) = crear_factura_interna(&state, payload).await?;
+    Ok((status, Json(factura)))
+}
+
+pub async fn crear_factura_interna(
+    state: &AppState,
+    payload: CrearFactura,
+) -> Result<(StatusCode, Factura), AppError> {
     // Protección anti-duplicados (idempotencia): si el usuario toca varias veces
     // o la red reintenta la misma factura, devolvemos la ya creada sin volver a descontar stock.
     let idem_key = payload
@@ -176,7 +199,7 @@ pub async fn crear_factura(
         {
             let existing_id = existing.i64(0)?;
             let factura = cargar_factura_por_id(&state.db, existing_id).await?;
-            return Ok((StatusCode::OK, Json(factura)));
+            return Ok((StatusCode::OK, factura));
         }
     }
 
@@ -225,12 +248,7 @@ pub async fn crear_factura(
         ));
     }
 
-    let config = get_configuracion(
-        &state.db,
-        state.wompi_private_key.is_some(),
-        state.wompi_events_secret.is_some(),
-    )
-    .await?;
+    let config = get_configuracion_state(state).await?;
 
     // Validar primero todos los ítems antes de descontar stock
     let mut detalles_validados = Vec::new();
@@ -358,16 +376,23 @@ pub async fn crear_factura(
         (config.link_pago_base.clone(), String::new())
     };
 
+    let tipo_doc = if payload.cliente_tipo_doc.trim().is_empty() {
+        "CC".to_string()
+    } else {
+        payload.cliente_tipo_doc.trim().to_uppercase()
+    };
+
     state
         .db
         .execute(
             "INSERT INTO facturas (
                 numero_factura, codigo_verificacion, nombre_almacen, nit_almacen,
                 telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
-                cliente_documento, fecha_alquiler, fecha_devolucion, estado,
+                cliente_documento, cliente_tipo_doc, cliente_email,
+                fecha_alquiler, fecha_devolucion, estado,
                 subtotal, descuento, deposito_total, total, notas, creado_en,
                 idempotency_key, link_pago, wompi_link_id, pago_estado
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ACTIVO', ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 'PENDIENTE')",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'ACTIVO', ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, 'PENDIENTE')",
             vec![
                 DbVal::Text(numero_factura.clone()),
                 DbVal::Text(codigo_verificacion),
@@ -378,6 +403,8 @@ pub async fn crear_factura(
                 DbVal::Text(cliente_nombre),
                 DbVal::Text(payload.cliente_telefono.trim().to_string()),
                 DbVal::Text(payload.cliente_documento.trim().to_string()),
+                DbVal::Text(tipo_doc),
+                DbVal::Text(payload.cliente_email.trim().to_string()),
                 DbVal::Text(fecha_alquiler),
                 DbVal::Text(fecha_devolucion),
                 DbVal::Float(subtotal_general),
@@ -427,7 +454,7 @@ pub async fn crear_factura(
     }
 
     let factura = cargar_factura_por_id(&state.db, factura_id).await?;
-    Ok((StatusCode::CREATED, Json(factura)))
+    Ok((StatusCode::CREATED, factura))
 }
 
 pub async fn devolver_factura(
@@ -690,6 +717,263 @@ pub async fn webhook_wompi(
     })))
 }
 
+/// Emite una factura electrónica validada ante la DIAN mediante la API de Alegra Colombia.
+pub async fn emitir_alegra(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    payload: Option<Json<EmitirAlegraRequest>>,
+) -> Result<Json<Factura>, AppError> {
+    let req = payload.map(|p| p.0).unwrap_or_default();
+    let mut factura = cargar_factura_por_id(&state.db, id).await?;
+
+    if factura.estado == "ANULADO" {
+        return Err(AppError::Conflict(
+            "No se puede emitir ante la DIAN una factura anulada".to_string(),
+        ));
+    }
+    if !factura.alegra_id.is_empty() && factura.alegra_estado == "EMITIDA_DIAN" {
+        return Err(AppError::Conflict(format!(
+            "Esta factura ya fue emitida ante la DIAN en Alegra ({})",
+            if factura.alegra_numero.is_empty() {
+                &factura.alegra_id
+            } else {
+                &factura.alegra_numero
+            }
+        )));
+    }
+
+    // Actualizar datos fiscales del cliente si el usuario los completó en el diálogo de emisión
+    let nuevo_doc = req
+        .cliente_documento
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| factura.cliente_documento.clone());
+    let nuevo_tipo = req
+        .cliente_tipo_doc
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_uppercase())
+        .unwrap_or_else(|| {
+            if factura.cliente_tipo_doc.is_empty() {
+                "CC".to_string()
+            } else {
+                factura.cliente_tipo_doc.clone()
+            }
+        });
+    let nuevo_email = req
+        .cliente_email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| factura.cliente_email.clone());
+
+    if nuevo_doc != factura.cliente_documento
+        || nuevo_tipo != factura.cliente_tipo_doc
+        || nuevo_email != factura.cliente_email
+    {
+        state
+            .db
+            .execute(
+                "UPDATE facturas SET cliente_documento = ?1, cliente_tipo_doc = ?2, cliente_email = ?3 WHERE id = ?4",
+                vec![
+                    DbVal::Text(nuevo_doc.clone()),
+                    DbVal::Text(nuevo_tipo.clone()),
+                    DbVal::Text(nuevo_email.clone()),
+                    DbVal::Int(id),
+                ],
+            )
+            .await?;
+        factura.cliente_documento = nuevo_doc;
+        factura.cliente_tipo_doc = nuevo_tipo;
+        factura.cliente_email = nuevo_email;
+    }
+
+    let (alegra_email, alegra_token) = get_alegra_credentials(&state).await?.ok_or_else(|| {
+        AppError::BadRequest(
+            "Alegra no está configurado aún. Ingresa tu correo y Token API de Alegra en Ajustes (o configura ALEGRA_EMAIL y ALEGRA_TOKEN en Render).".to_string(),
+        )
+    })?;
+
+    let config = get_configuracion_state(&state).await?;
+    let aplicar_iva = req.aplicar_iva.unwrap_or(config.alegra_aplicar_iva);
+    if aplicar_iva && config.alegra_tax_id.trim().is_empty() {
+        return Err(AppError::BadRequest(
+            "Tienes activado el IVA para Alegra, pero falta elegir el impuesto (Tax ID) en Ajustes → Alegra.".to_string(),
+        ));
+    }
+
+    let timbrar_dian = req.timbrar_dian.unwrap_or(config.alegra_timbrar_dian);
+    let forma_pago = req
+        .forma_pago
+        .unwrap_or_else(|| "CASH".to_string());
+    let metodo_pago = req.metodo_pago.unwrap_or_else(|| {
+        if !factura.pago_metodo.is_empty() {
+            factura.pago_metodo.clone()
+        } else {
+            "cash".to_string()
+        }
+    });
+
+    let obs_extra = req
+        .observaciones
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("");
+    let mut observaciones = format!(
+        "Alquiler de vestuario ({}) · Fecha alquiler: {} · Devolución: {}",
+        factura.numero_factura, factura.fecha_alquiler, factura.fecha_devolucion
+    );
+    if factura.deposito_total > 0.0 {
+        observaciones.push_str(&format!(
+            " · Depósito reembolsable: {}{:.0}",
+            config.moneda, factura.deposito_total
+        ));
+    }
+    if !factura.notas.is_empty() {
+        observaciones.push_str(&format!(" · {}", factura.notas));
+    }
+    if !obs_extra.is_empty() {
+        observaciones.push_str(&format!(" · {}", obs_extra));
+    }
+
+    let opts = AlegraEmitOptions {
+        plantilla_id: config.alegra_plantilla_id.clone(),
+        item_id: config.alegra_item_id.clone(),
+        aplicar_iva,
+        tax_id: config.alegra_tax_id.clone(),
+        timbrar_dian,
+        forma_pago,
+        metodo_pago,
+        observaciones,
+    };
+
+    let client = AlegraClient::new(
+        &alegra_email,
+        &alegra_token,
+        state.alegra_base_url.as_deref(),
+    )
+    .map_err(AppError::BadRequest)?;
+
+    match client.emitir_factura(&factura, &opts).await {
+        Ok(res) => {
+            let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+            state
+                .db
+                .execute(
+                    "UPDATE facturas
+                     SET alegra_id = ?1,
+                         alegra_numero = ?2,
+                         alegra_cufe = ?3,
+                         alegra_estado = ?4,
+                         alegra_pdf_url = ?5,
+                         alegra_xml_url = ?6,
+                         alegra_error = '',
+                         alegra_emitida_en = ?7
+                     WHERE id = ?8",
+                    vec![
+                        DbVal::Text(res.id.clone()),
+                        DbVal::Text(res.numero.clone()),
+                        DbVal::Text(res.cufe.clone()),
+                        DbVal::Text(res.estado.clone()),
+                        DbVal::Text(res.pdf_url.clone()),
+                        DbVal::Text(res.xml_url.clone()),
+                        DbVal::Text(now),
+                        DbVal::Int(id),
+                    ],
+                )
+                .await?;
+
+            // Si Alegra creó/resolvió automáticamente el ítem de alquiler, guardarlo en configuración
+            if config.alegra_item_id.trim().is_empty() && !res.item_id_usado.is_empty() {
+                let _ = state
+                    .db
+                    .execute(
+                        "UPDATE configuracion SET alegra_item_id = ?1 WHERE id = 1",
+                        vec![DbVal::Text(res.item_id_usado)],
+                    )
+                    .await;
+            }
+
+            tracing::info!(
+                "Factura {} emitida en Alegra DIAN: id={}, num={}, estado={}",
+                factura.numero_factura,
+                res.id,
+                res.numero,
+                res.estado
+            );
+
+            Ok(Json(cargar_factura_por_id(&state.db, id).await?))
+        }
+        Err(err) => {
+            let _ = state
+                .db
+                .execute(
+                    "UPDATE facturas SET alegra_estado = 'ERROR', alegra_error = ?1 WHERE id = ?2",
+                    vec![DbVal::Text(err.clone()), DbVal::Int(id)],
+                )
+                .await;
+            Err(AppError::BadRequest(err))
+        }
+    }
+}
+
+/// Consulta nuevamente en Alegra el estado DIAN, CUFE, PDF y XML de una factura ya emitida.
+pub async fn sincronizar_alegra(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Factura>, AppError> {
+    let factura = cargar_factura_por_id(&state.db, id).await?;
+    if factura.alegra_id.trim().is_empty() {
+        return Err(AppError::BadRequest(
+            "Esta factura aún no ha sido enviada a Alegra".to_string(),
+        ));
+    }
+
+    let (alegra_email, alegra_token) = get_alegra_credentials(&state).await?.ok_or_else(|| {
+        AppError::BadRequest("Credenciales de Alegra no configuradas".to_string())
+    })?;
+
+    let client = AlegraClient::new(
+        &alegra_email,
+        &alegra_token,
+        state.alegra_base_url.as_deref(),
+    )
+    .map_err(AppError::BadRequest)?;
+
+    let res = client
+        .consultar_factura(&factura.alegra_id)
+        .await
+        .map_err(AppError::BadRequest)?;
+
+    state
+        .db
+        .execute(
+            "UPDATE facturas
+             SET alegra_numero = CASE WHEN ?1 != '' THEN ?1 ELSE alegra_numero END,
+                 alegra_cufe = CASE WHEN ?2 != '' THEN ?2 ELSE alegra_cufe END,
+                 alegra_estado = CASE WHEN ?3 != '' THEN ?3 ELSE alegra_estado END,
+                 alegra_pdf_url = CASE WHEN ?4 != '' THEN ?4 ELSE alegra_pdf_url END,
+                 alegra_xml_url = CASE WHEN ?5 != '' THEN ?5 ELSE alegra_xml_url END,
+                 alegra_error = ''
+             WHERE id = ?6",
+            vec![
+                DbVal::Text(res.numero),
+                DbVal::Text(res.cufe),
+                DbVal::Text(res.estado),
+                DbVal::Text(res.pdf_url),
+                DbVal::Text(res.xml_url),
+                DbVal::Int(id),
+            ],
+        )
+        .await?;
+
+    Ok(Json(cargar_factura_por_id(&state.db, id).await?))
+}
+
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -702,12 +986,7 @@ pub async fn factura_html(
     Path(id): Path<i64>,
 ) -> Result<Html<String>, AppError> {
     let factura = cargar_factura_por_id(&state.db, id).await?;
-    let config = get_configuracion(
-        &state.db,
-        state.wompi_private_key.is_some(),
-        state.wompi_events_secret.is_some(),
-    )
-    .await?;
+    let config = get_configuracion_state(&state).await?;
     let moneda = escape_html(&config.moneda);
 
     let mut rows_html = String::new();
@@ -858,6 +1137,7 @@ pub async fn factura_html(
         {total_retiro_row}
       </div>
 
+      {dian_box_html}
       {pago_box_html}
       {notas_html}
     </div>
@@ -917,6 +1197,38 @@ pub async fn factura_html(
                 "<div class=\"row\" style=\"font-weight:800;border-top:1px solid #ede5e8;padding-top:6px;margin-top:4px;\"><span>Total a pagar para retirar</span><span>{}{:.2}</span></div>",
                 moneda,
                 factura.total + factura.deposito_total
+            )
+        } else {
+            String::new()
+        },
+        dian_box_html = if !factura.alegra_id.is_empty() {
+            let num_dian = if factura.alegra_numero.is_empty() {
+                &factura.alegra_id
+            } else {
+                &factura.alegra_numero
+            };
+            let cufe_line = if !factura.alegra_cufe.is_empty() {
+                format!(
+                    "<div style=\"margin-top:4px;font-family:monospace;font-size:11px;word-break:break-all;\"><strong>CUFE:</strong> {}</div>",
+                    escape_html(&factura.alegra_cufe)
+                )
+            } else {
+                String::new()
+            };
+            let pdf_line = if !factura.alegra_pdf_url.is_empty() {
+                format!(
+                    "<div style=\"margin-top:6px;\"><a href=\"{u}\" target=\"_blank\" style=\"color:#065f46;font-weight:700;\">Descargar Representación Gráfica PDF DIAN (Alegra)</a></div>",
+                    u = escape_html(&factura.alegra_pdf_url)
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                "<div style=\"margin-top:16px;padding:14px;background:#e7f7ef;border:1px solid #a7e3c5;border-radius:10px;font-size:13px;color:#065f46;\"><strong>✓ Factura Electrónica DIAN (Alegra): {}</strong> · Estado: {}{}{}</div>",
+                escape_html(num_dian),
+                escape_html(&factura.alegra_estado),
+                cufe_line,
+                pdf_line
             )
         } else {
             String::new()
@@ -989,7 +1301,7 @@ pub async fn exportar_facturas_csv(
         .await?;
 
     let mut csv = String::from(
-        "\u{FEFF}NumeroFactura,Almacen,Cliente,Telefono,FechaAlquiler,FechaDevolucion,Estado,Vestuarios,Total,Deposito\n",
+        "\u{FEFF}NumeroFactura,NumeroDIAN,CUFE,Almacen,Cliente,Telefono,Email,FechaAlquiler,FechaDevolucion,Estado,Vestuarios,Total,Deposito\n",
     );
 
     for r in &rows {
@@ -1002,11 +1314,14 @@ pub async fn exportar_facturas_csv(
             .collect::<Vec<_>>()
             .join(" | ");
         csv.push_str(&format!(
-            "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{:.2},{:.2}\n",
+            "\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",\"{}\",{:.2},{:.2}\n",
             f.numero_factura,
+            f.alegra_numero.replace('"', "'"),
+            f.alegra_cufe.replace('"', "'"),
             f.nombre_almacen.replace('"', "'"),
             f.cliente_nombre.replace('"', "'"),
             f.cliente_telefono.replace('"', "'"),
+            f.cliente_email.replace('"', "'"),
             f.fecha_alquiler,
             f.fecha_devolucion,
             f.estado,

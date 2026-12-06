@@ -40,6 +40,18 @@ async fn main() {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let alegra_email = std::env::var("ALEGRA_EMAIL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let alegra_token = std::env::var("ALEGRA_TOKEN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let alegra_base_url = std::env::var("ALEGRA_BASE_URL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let admin_user = std::env::var("ADMIN_USER").unwrap_or_else(|_| "marisofi".to_string());
     let admin_password = std::env::var("ADMIN_PASSWORD").ok();
     let auth = build_auth_config(admin_user, admin_password);
@@ -60,6 +72,9 @@ async fn main() {
         auth: auth.clone(),
         wompi_private_key: wompi_private_key.clone(),
         wompi_events_secret: wompi_events_secret.clone(),
+        alegra_email: alegra_email.clone(),
+        alegra_token: alegra_token.clone(),
+        alegra_base_url,
     };
 
     let router = build_router(state, static_dir);
@@ -72,8 +87,10 @@ async fn main() {
     );
     println!("============================================================");
     println!("  En este equipo : http://localhost:{}", port);
+    println!("  Catálogo clientes: http://localhost:{}/catalogo", port);
     if let Ok(ip) = local_ip_address::local_ip() {
         println!("  En tu celular  : http://{}:{}  (mismo Wi-Fi)", ip, port);
+        println!("  Catálogo móvil : http://{}:{}/catalogo", ip, port);
     }
     println!(
         "  Base de datos  : {}",
@@ -105,6 +122,14 @@ async fn main() {
             "Activo (actualización automática de pagos)"
         } else {
             "Pendiente (configura WOMPI_EVENTS_SECRET)"
+        }
+    );
+    println!(
+        "  Alegra (DIAN)  : {}",
+        if alegra_email.is_some() && alegra_token.is_some() {
+            "Activo vía variables de entorno"
+        } else {
+            "Configurable desde Ajustes (o ALEGRA_EMAIL / ALEGRA_TOKEN)"
         }
     );
     println!("============================================================");

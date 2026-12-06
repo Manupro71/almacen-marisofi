@@ -6,11 +6,17 @@ const state = {
     nequi_numero: '',
     link_pago_base: '',
     wompi_activo: false,
+    alegra_activo: false,
+    alegra_aplicar_iva: false,
+    alegra_timbrar_dian: true,
+    catalogo_activo: true,
   },
   vestuarios: [],
   facturas: [],
+  solicitudes: [],
   categoriaFiltro: 'Todas',
   estadoFacturaFiltro: 'TODOS',
+  estadoSolicitudFiltro: 'PENDIENTE',
   carrito: [], // { vestuario, cantidad }
   facturaIdemKey: null,
 };
@@ -155,6 +161,7 @@ function switchTab(tabName) {
 
   if (tabName === 'inicio') loadDashboard();
   if (tabName === 'vestuarios') loadVestuarios();
+  if (tabName === 'solicitudes') loadSolicitudes();
   if (tabName === 'facturas') loadFacturas();
   if (tabName === 'alquilar') renderCarrito();
 }
@@ -186,6 +193,15 @@ async function loadDashboard() {
     $('kpiVencidos').textContent = d.alquileres_vencidos;
     $('kpiVencenHoy').textContent = `${d.alquileres_vencen_hoy} vencen hoy`;
     $('kpiStockBajo').textContent = d.stock_bajo_count;
+
+    updateSolicitudesBadge(d.solicitudes_pendientes || 0);
+    const pendingBanner = $('pendingSolicitudesBanner');
+    if ((d.solicitudes_pendientes || 0) > 0) {
+      $('pendingSolicitudesText').textContent = `Tienes ${d.solicitudes_pendientes} solicitud${d.solicitudes_pendientes === 1 ? '' : 'es'} de cliente${d.solicitudes_pendientes === 1 ? '' : 's'} pendiente${d.solicitudes_pendientes === 1 ? '' : 's'}`;
+      pendingBanner.classList.remove('hidden');
+    } else {
+      pendingBanner.classList.add('hidden');
+    }
 
     const devList = $('alertasDevolucionList');
     if (!d.alertas_vencidos.length) {
@@ -488,13 +504,20 @@ function renderFacturaCard(f) {
       ? '<span class="badge badge-ok">PAGADO</span>'
       : '<span class="badge badge-muted">Sin pagar</span>';
 
+  const dianTag =
+    f.alegra_estado === 'EMITIDA_DIAN'
+      ? '<span class="badge badge-ok" title="Validada DIAN en Alegra">DIAN ✓</span>'
+      : f.alegra_id
+      ? '<span class="badge badge-warn">Alegra</span>'
+      : '';
+
   const resumenItems = f.items.map((i) => `${i.nombre_vestuario} (x${i.cantidad})`).join(', ');
 
   return `
     <article class="invoice-card ${f.esta_vencida ? 'overdue' : ''}" onclick="openFacturaModal(${f.id})">
       <div class="invoice-head">
-        <span class="invoice-num">${escapeHtml(f.numero_factura)}</span>
-        <div style="display:flex;gap:5px;align-items:center;">${pagoTag}${badge}</div>
+        <span class="invoice-num">${escapeHtml(f.numero_factura)}${f.alegra_numero ? ` · <small style="color:#0d7a50">${escapeHtml(f.alegra_numero)}</small>` : ''}</span>
+        <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">${dianTag}${pagoTag}${badge}</div>
       </div>
       <div class="invoice-client">${escapeHtml(f.cliente_nombre)}</div>
       <div class="invoice-dates">
@@ -594,6 +617,52 @@ async function openFacturaModal(id) {
     const phoneOk = Boolean(normalizarTelefonoColombia(f.cliente_telefono));
     const waLabel = phoneOk ? 'Enviar al WhatsApp del Cliente' : 'Enviar por WhatsApp';
 
+    // Caja de Facturación Electrónica DIAN (Alegra)
+    let dianBoxHtml = '';
+    if (f.estado !== 'ANULADO') {
+      if (f.alegra_id) {
+        const isDianOk = f.alegra_estado === 'EMITIDA_DIAN';
+        const dianBadge = isDianOk
+          ? '<span class="badge badge-ok">VALIDADA DIAN</span>'
+          : `<span class="badge badge-warn">${escapeHtml(f.alegra_estado || 'EN PROCESO')}</span>`;
+        dianBoxHtml = `
+          <div class="dian-box emitted">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong>Factura DIAN · Alegra ${escapeHtml(f.alegra_numero || '#' + f.alegra_id)}</strong>
+              ${dianBadge}
+            </div>
+            ${f.alegra_emitida_en ? `<div style="font-size:11px;color:#065f46;margin-top:3px;">Emitida: ${escapeHtml(f.alegra_emitida_en)}</div>` : ''}
+            ${f.alegra_cufe ? `<div class="dian-cufe"><strong>CUFE:</strong> ${escapeHtml(f.alegra_cufe)}</div>` : ''}
+            <div class="pay-box-actions" style="margin-top:8px;">
+              ${f.alegra_pdf_url ? `<a class="btn-primary" href="${escapeHtml(f.alegra_pdf_url)}" target="_blank">PDF DIAN</a>` : ''}
+              ${f.alegra_xml_url ? `<a class="btn-outline" href="${escapeHtml(f.alegra_xml_url)}" target="_blank">XML DIAN</a>` : ''}
+              ${f.alegra_cufe ? `<button type="button" class="btn-outline" onclick="copiarTexto('${escapeHtml(f.alegra_cufe).replace(/'/g, "\\'")}', 'CUFE copiado')">Copiar CUFE</button>` : ''}
+              <button type="button" class="btn-soft" onclick="sincronizarAlegra(${f.id}, this)">Actualizar DIAN</button>
+            </div>
+          </div>`;
+      } else {
+        const errLine = f.alegra_error
+          ? `<div style="margin-top:5px;color:#b91c1c;font-size:11.5px;"><strong>Último intento:</strong> ${escapeHtml(f.alegra_error)}</div>`
+          : '';
+        dianBoxHtml = `
+          <div class="dian-box ${f.alegra_error ? 'error' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong>Facturación Electrónica DIAN (Alegra)</strong>
+              <span class="badge badge-muted">Sin emitir</span>
+            </div>
+            <div style="margin-top:4px;font-size:12px;color:#4b5563;">
+              ${state.config.alegra_activo
+                ? 'Lista para emitir y timbrar electrónicamente en tu cuenta de Alegra.'
+                : 'Configura tu correo y Token API de Alegra en Ajustes para emitir facturas DIAN.'}
+            </div>
+            ${errLine}
+            <div class="pay-box-actions" style="margin-top:8px;">
+              <button type="button" class="btn-dian" style="flex:1;" onclick="openEmitirAlegraModal(${f.id})">Emitir Factura DIAN (Alegra)</button>
+            </div>
+          </div>`;
+      }
+    }
+
     $('modalFacturaContent').innerHTML = `
       <div class="receipt-box">
         <div class="receipt-head">
@@ -634,6 +703,7 @@ async function openFacturaModal(id) {
           ${f.deposito_total > 0 ? `<div class="summary-line" style="color:#6e6067"><span>Depósito / Garantía</span><strong>${formatMoney(f.deposito_total)}</strong></div>` : ''}
           ${f.deposito_total > 0 ? `<div class="summary-line" style="font-weight:800"><span>Total para retirar</span><strong>${formatMoney(montoRetiro)}</strong></div>` : ''}
           ${f.notas ? `<div style="margin-top:8px;font-size:12px;color:#6e6067"><strong>Notas:</strong> ${escapeHtml(f.notas)}</div>` : ''}
+          ${dianBoxHtml}
           ${payBoxHtml}
         </div>
       </div>
@@ -678,6 +748,8 @@ function construirTextoFactura(f) {
     linkPago ? `\n*Paga aquí (Nequi / PSE / Tarjeta):*\n${linkPago}` : null,
     !linkPago && nequiNum ? `\n*Pago por Nequi:* ${nequiNum} (Valor: ${formatMoney(montoRetiro)})` : null,
     linkPago && nequiNum ? `También puedes transferir a Nequi: ${nequiNum}` : null,
+    f.alegra_numero ? `\n*Factura Electrónica DIAN (Alegra):* ${f.alegra_numero}` : null,
+    f.alegra_pdf_url ? `Descargar PDF DIAN: ${f.alegra_pdf_url}` : null,
     ``,
     `Cód. Verificación: ${f.codigo_verificacion}`,
   ]
@@ -791,6 +863,239 @@ async function anularFactura(id, btn) {
   });
 }
 
+// ==================== ALEGRA DIAN ====================
+async function openEmitirAlegraModal(id) {
+  try {
+    const f = await api(`/api/facturas/${id}`);
+    $('alegraFacturaId').value = f.id;
+    $('alegraFacturaResumen').textContent = `${f.numero_factura} · ${f.cliente_nombre} · Total: ${formatMoney(f.total)}`;
+    $('alTipoDoc').value = f.cliente_tipo_doc || 'CC';
+    $('alDocumento').value = f.cliente_documento || '';
+    $('alEmail').value = f.cliente_email || '';
+    $('alFormaPago').value = 'CASH';
+    $('alMetodoPago').value =
+      f.pago_metodo && f.pago_metodo.toLowerCase().includes('nequi')
+        ? 'transfer'
+        : f.pago_metodo && f.pago_metodo.toLowerCase().includes('pse')
+        ? 'transfer'
+        : 'cash';
+    $('alAplicarIva').checked = Boolean(state.config.alegra_aplicar_iva);
+    $('alTimbrarDian').checked = state.config.alegra_timbrar_dian !== false;
+    openModal('modalEmitirAlegra');
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function sincronizarAlegra(id, btn) {
+  await withActionLock(`sync-alegra-${id}`, btn, 'Consultando DIAN...', async () => {
+    try {
+      const f = await api(`/api/facturas/${id}/alegra/sincronizar`, { method: 'POST' });
+      showToast(`Estado DIAN actualizado: ${f.alegra_estado || 'OK'}`);
+      await openFacturaModal(id);
+      loadFacturas();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+// ==================== SOLICITUDES DE CLIENTES ====================
+function updateSolicitudesBadge(count) {
+  const badge = $('solicitudesBadge');
+  if (!badge) return;
+  badge.textContent = count;
+  badge.classList.toggle('hidden', count <= 0);
+}
+
+function renderSolicitudCard(s) {
+  const badge =
+    s.estado === 'PENDIENTE'
+      ? '<span class="badge badge-warn">PENDIENTE</span>'
+      : s.estado === 'APROBADA'
+      ? '<span class="badge badge-ok">APROBADA</span>'
+      : '<span class="badge badge-danger">' + escapeHtml(s.estado) + '</span>';
+
+  const resumen = s.items.map((i) => `${i.nombre_vestuario} (x${i.cantidad})`).join(', ');
+
+  return `
+    <article class="solicitud-card ${s.estado === 'PENDIENTE' ? 'pending' : ''}" onclick="openSolicitudModal(${s.id})">
+      <div class="invoice-head">
+        <span class="invoice-num">${escapeHtml(s.codigo_solicitud)}</span>
+        ${badge}
+      </div>
+      <div class="invoice-client">${escapeHtml(s.cliente_nombre)} <span style="font-size:12px;font-weight:500;color:#6e6067">· ${escapeHtml(s.cliente_telefono)}</span></div>
+      <div class="invoice-dates">
+        <span>Alquiler: <strong>${escapeHtml(s.fecha_evento)}</strong></span>
+        <span>Devolver: <strong>${escapeHtml(s.fecha_devolucion)}</strong></span>
+      </div>
+      <div class="invoice-items-preview">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(resumen)}</span>
+        <strong>${formatMoney(s.subtotal_estimado)}</strong>
+      </div>
+    </article>`;
+}
+
+async function loadSolicitudes() {
+  try {
+    const q = $('searchSolicitudes').value.trim();
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (state.estadoSolicitudFiltro !== 'TODOS') {
+      params.set('estado', state.estadoSolicitudFiltro);
+    }
+    const items = await api(`/api/solicitudes?${params.toString()}`);
+    state.solicitudes = items;
+
+    const list = $('solicitudesList');
+    if (!items.length) {
+      list.innerHTML = `<div class="empty-state">No hay solicitudes con este filtro.<br><br><button class="btn-soft btn-sm" onclick="copiarLinkCatalogo()">Copiar enlace del catálogo público</button></div>`;
+      return;
+    }
+    list.innerHTML = items.map(renderSolicitudCard).join('');
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function openSolicitudModal(id) {
+  try {
+    const s = await api(`/api/solicitudes/${id}`);
+    $('modalSolicitudTitle').textContent = `Solicitud ${s.codigo_solicitud}`;
+
+    const badge =
+      s.estado === 'PENDIENTE'
+        ? '<span class="badge badge-warn">PENDIENTE</span>'
+        : s.estado === 'APROBADA'
+        ? '<span class="badge badge-ok">APROBADA</span>'
+        : `<span class="badge badge-danger">${escapeHtml(s.estado)}</span>`;
+
+    const rows = s.items
+      .map(
+        (i) => `
+        <tr>
+          <td><strong>${escapeHtml(i.nombre_vestuario)}</strong><br><small style="color:#6e6067">${escapeHtml(i.codigo_vestuario)} · Talla ${escapeHtml(i.talla)}</small></td>
+          <td class="r">${i.cantidad}</td>
+          <td class="r">${formatMoney(i.subtotal)}</td>
+        </tr>`
+      )
+      .join('');
+
+    const phone = normalizarTelefonoColombia(s.cliente_telefono);
+    const waMsg = `Hola ${s.cliente_nombre}, recibimos tu solicitud ${s.codigo_solicitud} en ${state.config.nombre_almacen} para el ${s.fecha_evento}.`;
+    const waHref = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(waMsg)}` : '';
+
+    $('modalSolicitudContent').innerHTML = `
+      <div class="receipt-box">
+        <div class="receipt-head">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <h4>${escapeHtml(s.cliente_nombre)}</h4>
+            ${badge}
+          </div>
+          <p>${escapeHtml(s.codigo_solicitud)} · Recibida: ${escapeHtml(s.creado_en)}</p>
+        </div>
+        <div class="receipt-body">
+          <div class="receipt-grid">
+            <div class="receipt-cell">
+              <span>Teléfono / WhatsApp</span>
+              <strong>${escapeHtml(s.cliente_telefono)}</strong>
+              ${s.cliente_documento ? `<div style="font-size:11px;color:#6e6067">Doc: ${escapeHtml(s.cliente_documento)}</div>` : ''}
+              ${s.cliente_email ? `<div style="font-size:11px;color:#6e6067">${escapeHtml(s.cliente_email)}</div>` : ''}
+            </div>
+            <div class="receipt-cell">
+              <span>Fechas solicitadas</span>
+              <strong>${escapeHtml(s.fecha_evento)}</strong>
+              <div style="font-size:11px;color:#7c1d43;font-weight:700;">Devolver: ${escapeHtml(s.fecha_devolucion)}</div>
+            </div>
+          </div>
+
+          <table class="receipt-table">
+            <thead><tr><th>Vestuario</th><th class="r">Cant.</th><th class="r">Estimado</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+
+          <div class="summary-line total"><span>Alquiler Estimado</span><strong>${formatMoney(s.subtotal_estimado)}</strong></div>
+          ${s.deposito_estimado > 0 ? `<div class="summary-line" style="color:#6e6067"><span>Depósito sugerido</span><strong>${formatMoney(s.deposito_estimado)}</strong></div>` : ''}
+          ${s.notas ? `<div style="margin-top:8px;font-size:12px;color:#6e6067"><strong>Notas del cliente:</strong> ${escapeHtml(s.notas)}</div>` : ''}
+        </div>
+      </div>
+
+      <div class="receipt-actions">
+        ${s.estado === 'PENDIENTE' ? `<button type="button" class="btn-success" style="grid-column: span 2" onclick="aprobarSolicitud(${s.id}, this)">✓ Aprobar y Convertir en Alquiler / Factura</button>` : ''}
+        ${s.factura_id ? `<button type="button" class="btn-primary" style="grid-column: span 2" onclick="closeModal('modalSolicitud'); openFacturaModal(${s.factura_id});">Abrir Factura Generada</button>` : ''}
+        ${waHref ? `<a class="btn-whatsapp text-center" style="grid-column: span 2;text-decoration:none;" href="${waHref}" target="_blank">Escribir al Cliente por WhatsApp</a>` : ''}
+        ${s.estado === 'PENDIENTE' ? `<button type="button" class="btn-danger-outline" style="grid-column: span 2" onclick="rechazarSolicitud(${s.id}, this)">Rechazar Solicitud</button>` : ''}
+        ${s.estado !== 'PENDIENTE' ? `<button type="button" class="btn-danger-outline" style="grid-column: span 2" onclick="eliminarSolicitud(${s.id}, this)">Eliminar del Historial</button>` : ''}
+      </div>`;
+
+    openModal('modalSolicitud');
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function aprobarSolicitud(id, btn) {
+  if (!confirm('¿Aprobar esta solicitud? Se descontará el stock disponible y se generará automáticamente la factura de alquiler.')) {
+    return;
+  }
+  await withActionLock(`aprobar-sol-${id}`, btn, 'Aprobando y facturando...', async () => {
+    try {
+      const res = await api(`/api/solicitudes/${id}/aprobar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      showToast(`Solicitud aprobada · Factura ${res.factura.numero_factura} creada`);
+      closeModal('modalSolicitud');
+      loadSolicitudes();
+      loadDashboard();
+      openFacturaModal(res.factura.id);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+async function rechazarSolicitud(id, btn) {
+  const motivo = prompt('Motivo del rechazo (opcional):', 'Sin disponibilidad para esa fecha');
+  if (motivo === null) return;
+  await withActionLock(`rechazar-sol-${id}`, btn, 'Rechazando...', async () => {
+    try {
+      await api(`/api/solicitudes/${id}/rechazar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo }),
+      });
+      showToast('Solicitud rechazada');
+      closeModal('modalSolicitud');
+      loadSolicitudes();
+      loadDashboard();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+async function eliminarSolicitud(id, btn) {
+  if (!confirm('¿Eliminar esta solicitud del historial?')) return;
+  await withActionLock(`del-sol-${id}`, btn, 'Eliminando...', async () => {
+    try {
+      await api(`/api/solicitudes/${id}`, { method: 'DELETE' });
+      showToast('Solicitud eliminada');
+      closeModal('modalSolicitud');
+      loadSolicitudes();
+      loadDashboard();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+function copiarLinkCatalogo() {
+  const url = `${window.location.origin}/catalogo`;
+  copiarTexto(url, 'Enlace del catálogo copiado para compartir');
+}
+
 // ==================== CONFIGURACIÓN ====================
 async function loadConfiguracion() {
   try {
@@ -816,6 +1121,32 @@ async function openSettingsModal() {
     $('cfgPie').value = cfg.mensaje_pie;
     $('cfgNequi').value = cfg.nequi_numero || '';
     $('cfgLinkPago').value = cfg.link_pago_base || '';
+
+    // Portal Público de Clientes
+    const catalogUrl = `${window.location.origin}/catalogo`;
+    $('catalogoLinkBadge').innerHTML = `<strong>Enlace público para clientes:</strong><br><code style="word-break:break-all;">${escapeHtml(catalogUrl)}</code> <div style="margin-top:6px;display:flex;gap:6px;"><button type="button" class="chip" onclick="copiarLinkCatalogo()">Copiar enlace</button><a class="chip" href="/catalogo" target="_blank" style="text-decoration:none;">Abrir catálogo</a></div>`;
+    $('cfgCatalogoActivo').checked = cfg.catalogo_activo !== false;
+    $('cfgWhatsappTienda').value = cfg.whatsapp_tienda || '';
+    $('cfgCatalogoMsg').value = cfg.catalogo_mensaje || '';
+
+    // Alegra DIAN
+    $('cfgAlegraEmail').value = cfg.alegra_email || '';
+    $('cfgAlegraToken').value = '';
+    $('cfgAlegraToken').placeholder = cfg.alegra_activo
+      ? 'Token guardado (déjalo vacío para conservarlo)'
+      : 'Pega tu Token API de Alegra';
+    $('cfgAlegraPlantilla').value = cfg.alegra_plantilla_id || '';
+    $('cfgAlegraItem').value = cfg.alegra_item_id || '';
+    $('cfgAlegraIva').checked = Boolean(cfg.alegra_aplicar_iva);
+    $('cfgAlegraTax').value = cfg.alegra_tax_id || '';
+    $('cfgAlegraTimbrar').checked = cfg.alegra_timbrar_dian !== false;
+    $('alegraDiagBox').classList.add('hidden');
+    $('alegraPickersWrap').classList.add('hidden');
+
+    $('alegraStatusBadge').innerHTML = cfg.alegra_activo
+      ? `<span style="color:#065f46;"><strong>✓ Alegra conectado</strong>${cfg.alegra_desde_env ? ' (vía variables de entorno en Render)' : ' (configurado en Ajustes)'}.</span>`
+      : '<strong>Sin configurar:</strong> obtén tu correo y Token API en Alegra (Configuración → Integraciones → API) o agrega <code>ALEGRA_EMAIL</code> y <code>ALEGRA_TOKEN</code> en Render.';
+
     const webhookUrl = `${window.location.origin}/api/webhooks/wompi`;
     const wompiLine = cfg.wompi_activo
       ? '<strong>Wompi automático activo:</strong> cada factura genera su link único para Nequi, PSE y Tarjetas.'
@@ -857,6 +1188,124 @@ function initEvents() {
   $('btnHeroAlquilar').addEventListener('click', () => switchTab('alquilar'));
   $('btnSettings').addEventListener('click', openSettingsModal);
   $('btnAgregarAlCarrito').addEventListener('click', openPickerModal);
+  $('btnCopyCatalogLink').addEventListener('click', copiarLinkCatalogo);
+
+  // Filters: Solicitudes
+  let searchSolTimer;
+  $('searchSolicitudes').addEventListener('input', () => {
+    clearTimeout(searchSolTimer);
+    searchSolTimer = setTimeout(loadSolicitudes, 180);
+  });
+  $('estadoSolicitudesFilters').addEventListener('click', (e) => {
+    const pill = e.target.closest('.pill');
+    if (!pill) return;
+    $('estadoSolicitudesFilters').querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
+    pill.classList.add('active');
+    state.estadoSolicitudFiltro = pill.dataset.estado;
+    loadSolicitudes();
+  });
+
+  // Emitir factura en Alegra DIAN
+  $('formEmitirAlegra').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = parseInt($('alegraFacturaId').value, 10);
+    if (!id) return;
+    const btn = $('btnConfirmarEmitirAlegra');
+    await withActionLock(`emitir-alegra-${id}`, btn, 'Emitiendo en Alegra (DIAN)...', async () => {
+      try {
+        const f = await api(`/api/facturas/${id}/alegra`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cliente_tipo_doc: $('alTipoDoc').value,
+            cliente_documento: $('alDocumento').value.trim(),
+            cliente_email: $('alEmail').value.trim(),
+            forma_pago: $('alFormaPago').value,
+            metodo_pago: $('alMetodoPago').value,
+            aplicar_iva: $('alAplicarIva').checked,
+            timbrar_dian: $('alTimbrarDian').checked,
+          }),
+        });
+        showToast(`Factura emitida en Alegra: ${f.alegra_numero || f.alegra_id}`);
+        closeModal('modalEmitirAlegra');
+        await openFacturaModal(id);
+        loadFacturas();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  });
+
+  // Probar conexión Alegra y cargar catálogos (resoluciones, impuestos, ítems)
+  $('btnProbarAlegra').addEventListener('click', async () => {
+    const btn = $('btnProbarAlegra');
+    const box = $('alegraDiagBox');
+    box.classList.add('hidden');
+    await withActionLock('probar-alegra', btn, 'Conectando con Alegra...', async () => {
+      try {
+        const diag = await api('/api/alegra/probar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: $('cfgAlegraEmail').value.trim() || null,
+            token: $('cfgAlegraToken').value.trim() || null,
+          }),
+        });
+
+        box.classList.remove('hidden', 'error');
+        box.innerHTML = `<strong>✓ Conectado a Alegra:</strong> ${escapeHtml(diag.empresa_nombre || 'Cuenta válida')}${diag.empresa_nit ? ` (NIT ${escapeHtml(diag.empresa_nit)})` : ''}. Catálogos cargados abajo.`;
+
+        const selPlant = $('selAlegraPlantilla');
+        selPlant.innerHTML =
+          '<option value="">Automática (numeración preferida)</option>' +
+          (diag.plantillas || [])
+            .map(
+              (p) =>
+                `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${escapeHtml(p.prefix || 'Sin prefijo')}${p.is_electronic ? ' · Electrónica DIAN' : ''}) [ID ${escapeHtml(p.id)}]</option>`
+            )
+            .join('');
+        selPlant.value = $('cfgAlegraPlantilla').value || '';
+
+        const selItem = $('selAlegraItem');
+        selItem.innerHTML =
+          '<option value="">Automático (Alquiler de Vestuario)</option>' +
+          (diag.items || [])
+            .map((it) => `<option value="${escapeHtml(it.id)}">${escapeHtml(it.name)} [ID ${escapeHtml(it.id)}]</option>`)
+            .join('');
+        selItem.value = $('cfgAlegraItem').value || '';
+
+        const selTax = $('selAlegraTax');
+        selTax.innerHTML =
+          '<option value="">Sin impuesto</option>' +
+          (diag.impuestos || [])
+            .map(
+              (t) =>
+                `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${escapeHtml(t.percentage)}%) [ID ${escapeHtml(t.id)}]</option>`
+            )
+            .join('');
+        selTax.value = $('cfgAlegraTax').value || '';
+
+        $('alegraPickersWrap').classList.remove('hidden');
+        showToast('Conexión con Alegra verificada');
+      } catch (err) {
+        box.classList.remove('hidden');
+        box.classList.add('error');
+        box.textContent = err.message;
+        showToast(err.message, true);
+      }
+    });
+  });
+
+  $('selAlegraPlantilla').addEventListener('change', (e) => {
+    $('cfgAlegraPlantilla').value = e.target.value;
+  });
+  $('selAlegraItem').addEventListener('change', (e) => {
+    $('cfgAlegraItem').value = e.target.value;
+  });
+  $('selAlegraTax').addEventListener('change', (e) => {
+    $('cfgAlegraTax').value = e.target.value;
+    if (e.target.value) $('cfgAlegraIva').checked = true;
+  });
 
   // Filters: Vestuarios
   let searchTimer;
@@ -1050,7 +1499,9 @@ function initEvents() {
       const payload = {
         cliente_nombre: $('fClienteNombre').value.trim(),
         cliente_telefono: $('fClienteTel').value.trim(),
+        cliente_tipo_doc: $('fClienteTipoDoc').value,
         cliente_documento: $('fClienteDoc').value.trim(),
+        cliente_email: $('fClienteEmail').value.trim(),
         fecha_alquiler: $('fFechaAlquiler').value,
         fecha_devolucion: $('fFechaDevolucion').value,
         descuento: Number($('fDescuento').value || 0),
@@ -1104,6 +1555,16 @@ function initEvents() {
             mensaje_pie: $('cfgPie').value.trim(),
             nequi_numero: $('cfgNequi').value.trim(),
             link_pago_base: $('cfgLinkPago').value.trim(),
+            alegra_email: $('cfgAlegraEmail').value.trim(),
+            alegra_token: $('cfgAlegraToken').value.trim() || null,
+            alegra_plantilla_id: $('cfgAlegraPlantilla').value.trim(),
+            alegra_item_id: $('cfgAlegraItem').value.trim(),
+            alegra_aplicar_iva: $('cfgAlegraIva').checked,
+            alegra_tax_id: $('cfgAlegraTax').value.trim(),
+            alegra_timbrar_dian: $('cfgAlegraTimbrar').checked,
+            catalogo_activo: $('cfgCatalogoActivo').checked,
+            catalogo_mensaje: $('cfgCatalogoMsg').value.trim(),
+            whatsapp_tienda: $('cfgWhatsappTienda').value.trim(),
           }),
         });
         state.config = cfg;
@@ -1200,6 +1661,14 @@ window.cambiarEstadoPago = cambiarEstadoPago;
 window.regenerarLinkPago = regenerarLinkPago;
 window.marcarDevuelto = marcarDevuelto;
 window.anularFactura = anularFactura;
+window.openEmitirAlegraModal = openEmitirAlegraModal;
+window.sincronizarAlegra = sincronizarAlegra;
+window.openSolicitudModal = openSolicitudModal;
+window.aprobarSolicitud = aprobarSolicitud;
+window.rechazarSolicitud = rechazarSolicitud;
+window.eliminarSolicitud = eliminarSolicitud;
+window.copiarLinkCatalogo = copiarLinkCatalogo;
+window.closeModal = closeModal;
 
 document.addEventListener('DOMContentLoaded', async () => {
   $('fFechaAlquiler').value = todayIso(0);

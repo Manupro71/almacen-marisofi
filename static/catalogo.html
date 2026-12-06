@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#7c1d43">
+  <title>Catálogo de Vestuarios · Almacén Marisofi</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/catalogo.css">
+</head>
+<body>
+  <div class="store-shell">
+    <!-- Sticky Storefront Header -->
+    <header class="store-header">
+      <div class="store-header-inner">
+        <div class="store-brand">
+          <div class="store-logo" aria-hidden="true">M</div>
+          <div>
+            <h1 id="storeName">Almacén Marisofi</h1>
+            <p class="store-tagline">Catálogo de Alquiler de Vestuarios</p>
+          </div>
+        </div>
+        <div class="store-header-actions">
+          <button type="button" class="hdr-btn" id="btnOpenTracker">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <span>Mi Solicitud</span>
+          </button>
+          <button type="button" class="hdr-cart-btn" id="btnOpenCart" aria-label="Ver mi solicitud">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+            <span id="hdrCartCount" class="hdr-cart-badge hidden">0</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero Banner -->
+    <section class="store-hero">
+      <div class="store-hero-inner">
+        <div class="hero-copy">
+          <span class="hero-pill">Disponibilidad en tiempo real</span>
+          <h2 id="heroTitle">Encuentra el vestuario perfecto para tu evento</h2>
+          <p id="heroMessage">Explora nuestros vestuarios disponibles y agenda tu alquiler en minutos.</p>
+          <div class="hero-meta" id="heroMeta"></div>
+        </div>
+        <div class="hero-search-wrap">
+          <div class="hero-search-box">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <input type="search" id="searchInput" placeholder="Buscar por nombre, baile, color o talla...">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Content -->
+    <main class="store-main">
+      <!-- Disabled Banner (if admin turned off catalog) -->
+      <div id="catalogDisabledBox" class="disabled-card hidden">
+        <h3>Catálogo temporalmente pausado</h3>
+        <p>En este momento estamos actualizando nuestro inventario. Contáctanos directamente para consultar disponibilidad.</p>
+      </div>
+
+      <!-- Filters -->
+      <section id="catalogControls" class="controls-bar">
+        <div class="cat-pills" id="categoryPills">
+          <button type="button" class="cat-pill active" data-cat="Todas">Todas</button>
+        </div>
+        <div class="controls-sub">
+          <div class="talla-select-wrap">
+            <label for="tallaFilter">Talla:</label>
+            <select id="tallaFilter">
+              <option value="Todas">Todas</option>
+            </select>
+          </div>
+          <label class="switch-label">
+            <input type="checkbox" id="onlyAvailableCheck" checked>
+            <span>Solo disponibles</span>
+          </label>
+          <span class="result-count" id="resultCount">0 vestuarios</span>
+        </div>
+      </section>
+
+      <!-- Costumes Grid -->
+      <section id="catalogGrid" class="catalog-grid" aria-live="polite"></section>
+    </main>
+
+    <!-- Floating Bottom Selection Bar -->
+    <div id="floatingCartBar" class="floating-cart-bar hidden">
+      <div class="floating-cart-inner">
+        <div>
+          <strong id="floatCount">0 vestuarios</strong>
+          <span id="floatTotal">Estimado: $0</span>
+        </div>
+        <button type="button" class="btn-gold-cta" id="btnFloatCheckout">
+          Agendar / Solicitar →
+        </button>
+      </div>
+    </div>
+
+    <footer class="store-footer">
+      <p id="footerStoreInfo">Almacén Marisofi · Catálogo Oficial de Alquiler</p>
+    </footer>
+  </div>
+
+  <!-- MODAL: Detalle del Vestuario -->
+  <div class="c-modal-backdrop hidden" id="modalDetail">
+    <div class="c-modal-sheet">
+      <div class="c-modal-header">
+        <h3 id="detailTitle">Vestuario</h3>
+        <button type="button" class="c-close-btn" data-close="modalDetail">&times;</button>
+      </div>
+      <div class="c-modal-body" id="detailContent"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Mi Solicitud / Agendar Vestuarios -->
+  <div class="c-modal-backdrop hidden" id="modalCheckout">
+    <div class="c-modal-sheet wide">
+      <div class="c-modal-header">
+        <h3>Agendar / Solicitar Vestuarios</h3>
+        <button type="button" class="c-close-btn" data-close="modalCheckout">&times;</button>
+      </div>
+      <div class="c-modal-body">
+        <div class="checkout-section">
+          <h4>1. Vestuarios elegidos</h4>
+          <div id="checkoutItemsList" class="selected-list"></div>
+          <div class="checkout-totals" id="checkoutTotals"></div>
+        </div>
+
+        <form id="formSolicitud" class="checkout-section">
+          <h4>2. Tus datos para agendar</h4>
+          <div class="c-info-note">
+            Tu solicitud quedará en estado <strong>Pendiente</strong>. El almacén verificará los vestuarios y confirmará tu reserva contigo.
+          </div>
+
+          <div class="c-form-group">
+            <label for="sNombre">Nombre completo *</label>
+            <input type="text" id="sNombre" required placeholder="Ej. Laura Martínez">
+          </div>
+
+          <div class="c-form-row">
+            <div class="c-form-group">
+              <label for="sTelefono">Celular / WhatsApp *</label>
+              <input type="tel" id="sTelefono" required placeholder="Ej. 300 123 4567">
+            </div>
+            <div class="c-form-group">
+              <label for="sDocumento">Cédula / Documento (opcional)</label>
+              <input type="text" id="sDocumento" placeholder="Para agilizar tu factura">
+            </div>
+          </div>
+
+          <div class="c-form-group">
+            <label for="sEmail">Correo electrónico (opcional, para factura electrónica DIAN)</label>
+            <input type="email" id="sEmail" placeholder="tu@correo.com">
+          </div>
+
+          <div class="c-form-row">
+            <div class="c-form-group">
+              <label for="sFechaEvento">¿Cuándo lo necesitas? *</label>
+              <input type="date" id="sFechaEvento" required>
+            </div>
+            <div class="c-form-group">
+              <label for="sFechaDevolucion">¿Cuándo lo devuelves? *</label>
+              <input type="date" id="sFechaDevolucion" required>
+            </div>
+          </div>
+
+          <div class="c-quick-chips">
+            <span>Devolución:</span>
+            <button type="button" class="c-chip" data-days="1">+1 día</button>
+            <button type="button" class="c-chip" data-days="2">+2 días</button>
+            <button type="button" class="c-chip" data-days="3">+3 días</button>
+            <button type="button" class="c-chip" data-days="7">+7 días</button>
+          </div>
+
+          <div class="c-form-group">
+            <label for="sNotas">Notas adicionales (evento, medidas, hora de recogida)</label>
+            <textarea id="sNotas" rows="2" placeholder="Ej. Presentación folclórica el sábado, paso a medirme a las 3pm..."></textarea>
+          </div>
+
+          <button type="submit" class="btn-primary-full" id="btnEnviarSolicitud">
+            Enviar Solicitud de Alquiler
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Confirmación de Solicitud Exitosa -->
+  <div class="c-modal-backdrop hidden" id="modalSuccess">
+    <div class="c-modal-sheet">
+      <div class="c-modal-header">
+        <h3>¡Solicitud Enviada!</h3>
+        <button type="button" class="c-close-btn" data-close="modalSuccess">&times;</button>
+      </div>
+      <div class="c-modal-body" id="successContent"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Consultar Estado de mi Solicitud -->
+  <div class="c-modal-backdrop hidden" id="modalTracker">
+    <div class="c-modal-sheet">
+      <div class="c-modal-header">
+        <h3>Consultar mi Solicitud</h3>
+        <button type="button" class="c-close-btn" data-close="modalTracker">&times;</button>
+      </div>
+      <div class="c-modal-body">
+        <form id="formTracker" class="tracker-form">
+          <input type="text" id="trackerCodeInput" required placeholder="Ej. SOL-2026-0001" autocapitalize="characters">
+          <button type="submit" class="btn-primary-sm" id="btnBuscarCodigo">Consultar</button>
+        </form>
+        <div id="trackerResult" class="tracker-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="c-toast hidden"></div>
+
+  <script src="/catalogo.js"></script>
+</body>
+</html>

@@ -71,6 +71,7 @@ pub async fn require_auth(
         || path == "/auth/login"
         || path == "/auth/logout"
         || path == "/webhooks/wompi"
+        || path.starts_with("/public/")
     {
         return Ok(next.run(req).await);
     }

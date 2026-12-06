@@ -1,3 +1,4 @@
+pub mod alegra;
 pub mod app;
 pub mod auth;
 pub mod db;

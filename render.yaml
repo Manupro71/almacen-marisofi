@@ -17,3 +17,7 @@ services:
         sync: false
       - key: WOMPI_EVENTS_SECRET
         sync: false
+      - key: ALEGRA_EMAIL
+        sync: false
+      - key: ALEGRA_TOKEN
+        sync: false

@@ -1,5 +1,15 @@
-const CACHE_NAME = 'marisofi-v4';
-const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.json', '/icon.svg'];
+const CACHE_NAME = 'marisofi-v5';
+const ASSETS = [
+  '/',
+  '/index.html',
+  '/styles.css',
+  '/app.js',
+  '/catalogo.html',
+  '/catalogo.css',
+  '/catalogo.js',
+  '/manifest.json',
+  '/icon.svg',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

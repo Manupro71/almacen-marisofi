@@ -1,4 +1,7 @@
-use crate::db::{create_backup, get_configuracion, AppState, DbVal};
+use crate::alegra::{AlegraClient, AlegraDiagnostico};
+use crate::db::{
+    create_backup, get_alegra_credentials, get_configuracion_state, AppState, DbVal,
+};
 use crate::error::AppError;
 use crate::handlers::facturas::cargar_factura_por_id;
 use crate::handlers::vestuarios::map_vestuario;
@@ -10,6 +13,7 @@ use axum::{
     Json,
 };
 use chrono::Local;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub async fn health() -> Json<Value> {
@@ -23,11 +27,7 @@ pub async fn health() -> Json<Value> {
 pub async fn dashboard(
     State(state): State<AppState>,
 ) -> Result<Json<ResumenDashboard>, AppError> {
-    let config = get_configuracion(
-            &state.db,
-            state.wompi_private_key.is_some(),
-            state.wompi_events_secret.is_some(),
-        ).await?;
+    let config = get_configuracion_state(&state).await?;
     let hoy = Local::now().format("%Y-%m-%d").to_string();
     let mes_prefijo = format!("{}%", Local::now().format("%Y-%m"));
 
@@ -74,6 +74,17 @@ pub async fn dashboard(
         .query_opt(
             "SELECT COUNT(*) FROM facturas WHERE estado = 'ACTIVO' AND fecha_devolucion = ?1",
             vec![DbVal::Text(hoy.clone())],
+        )
+        .await?
+        .map(|r| r.i64(0))
+        .transpose()?
+        .unwrap_or(0);
+
+    let solicitudes_pendientes = state
+        .db
+        .query_opt(
+            "SELECT COUNT(*) FROM solicitudes WHERE estado = 'PENDIENTE'",
+            vec![],
         )
         .await?
         .map(|r| r.i64(0))
@@ -141,6 +152,7 @@ pub async fn dashboard(
         alquileres_activos,
         alquileres_vencidos,
         alquileres_vencen_hoy,
+        solicitudes_pendientes,
         ingresos_hoy,
         ingresos_mes,
         alertas_vencidos,
@@ -151,13 +163,7 @@ pub async fn dashboard(
 pub async fn obtener_configuracion(
     State(state): State<AppState>,
 ) -> Result<Json<ConfiguracionAlmacen>, AppError> {
-    Ok(Json(
-        get_configuracion(
-            &state.db,
-            state.wompi_private_key.is_some(),
-            state.wompi_events_secret.is_some(),
-        ).await?,
-    ))
+    Ok(Json(get_configuracion_state(&state).await?))
 }
 
 pub async fn actualizar_configuracion(
@@ -182,35 +188,133 @@ pub async fn actualizar_configuracion(
         payload.prefijo_factura.trim().to_string()
     };
 
-    state
-        .db
-        .execute(
-            "UPDATE configuracion
-             SET nombre_almacen = ?1, nit = ?2, telefono = ?3, direccion = ?4,
-                 moneda = ?5, prefijo_factura = ?6, mensaje_pie = ?7,
-                 nequi_numero = ?8, link_pago_base = ?9
-             WHERE id = 1",
-            vec![
-                DbVal::Text(nombre.to_string()),
-                DbVal::Text(payload.nit.trim().to_string()),
-                DbVal::Text(payload.telefono.trim().to_string()),
-                DbVal::Text(payload.direccion.trim().to_string()),
-                DbVal::Text(moneda),
-                DbVal::Text(prefijo),
-                DbVal::Text(payload.mensaje_pie.trim().to_string()),
-                DbVal::Text(payload.nequi_numero.trim().to_string()),
-                DbVal::Text(payload.link_pago_base.trim().to_string()),
-            ],
-        )
-        .await?;
+    let nuevo_token = payload
+        .alegra_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
 
-    Ok(Json(
-        get_configuracion(
-            &state.db,
-            state.wompi_private_key.is_some(),
-            state.wompi_events_secret.is_some(),
-        ).await?,
-    ))
+    if let Some(tok) = nuevo_token {
+        state
+            .db
+            .execute(
+                "UPDATE configuracion
+                 SET nombre_almacen = ?1, nit = ?2, telefono = ?3, direccion = ?4,
+                     moneda = ?5, prefijo_factura = ?6, mensaje_pie = ?7,
+                     nequi_numero = ?8, link_pago_base = ?9,
+                     alegra_email = ?10, alegra_token = ?11, alegra_plantilla_id = ?12,
+                     alegra_item_id = ?13, alegra_aplicar_iva = ?14, alegra_tax_id = ?15,
+                     alegra_timbrar_dian = ?16, catalogo_activo = ?17, catalogo_mensaje = ?18,
+                     whatsapp_tienda = ?19
+                 WHERE id = 1",
+                vec![
+                    DbVal::Text(nombre.to_string()),
+                    DbVal::Text(payload.nit.trim().to_string()),
+                    DbVal::Text(payload.telefono.trim().to_string()),
+                    DbVal::Text(payload.direccion.trim().to_string()),
+                    DbVal::Text(moneda),
+                    DbVal::Text(prefijo),
+                    DbVal::Text(payload.mensaje_pie.trim().to_string()),
+                    DbVal::Text(payload.nequi_numero.trim().to_string()),
+                    DbVal::Text(payload.link_pago_base.trim().to_string()),
+                    DbVal::Text(payload.alegra_email.trim().to_string()),
+                    DbVal::Text(tok),
+                    DbVal::Text(payload.alegra_plantilla_id.trim().to_string()),
+                    DbVal::Text(payload.alegra_item_id.trim().to_string()),
+                    DbVal::Int(if payload.alegra_aplicar_iva { 1 } else { 0 }),
+                    DbVal::Text(payload.alegra_tax_id.trim().to_string()),
+                    DbVal::Int(if payload.alegra_timbrar_dian { 1 } else { 0 }),
+                    DbVal::Int(if payload.catalogo_activo { 1 } else { 0 }),
+                    DbVal::Text(payload.catalogo_mensaje.trim().to_string()),
+                    DbVal::Text(payload.whatsapp_tienda.trim().to_string()),
+                ],
+            )
+            .await?;
+    } else {
+        state
+            .db
+            .execute(
+                "UPDATE configuracion
+                 SET nombre_almacen = ?1, nit = ?2, telefono = ?3, direccion = ?4,
+                     moneda = ?5, prefijo_factura = ?6, mensaje_pie = ?7,
+                     nequi_numero = ?8, link_pago_base = ?9,
+                     alegra_email = ?10, alegra_plantilla_id = ?11,
+                     alegra_item_id = ?12, alegra_aplicar_iva = ?13, alegra_tax_id = ?14,
+                     alegra_timbrar_dian = ?15, catalogo_activo = ?16, catalogo_mensaje = ?17,
+                     whatsapp_tienda = ?18
+                 WHERE id = 1",
+                vec![
+                    DbVal::Text(nombre.to_string()),
+                    DbVal::Text(payload.nit.trim().to_string()),
+                    DbVal::Text(payload.telefono.trim().to_string()),
+                    DbVal::Text(payload.direccion.trim().to_string()),
+                    DbVal::Text(moneda),
+                    DbVal::Text(prefijo),
+                    DbVal::Text(payload.mensaje_pie.trim().to_string()),
+                    DbVal::Text(payload.nequi_numero.trim().to_string()),
+                    DbVal::Text(payload.link_pago_base.trim().to_string()),
+                    DbVal::Text(payload.alegra_email.trim().to_string()),
+                    DbVal::Text(payload.alegra_plantilla_id.trim().to_string()),
+                    DbVal::Text(payload.alegra_item_id.trim().to_string()),
+                    DbVal::Int(if payload.alegra_aplicar_iva { 1 } else { 0 }),
+                    DbVal::Text(payload.alegra_tax_id.trim().to_string()),
+                    DbVal::Int(if payload.alegra_timbrar_dian { 1 } else { 0 }),
+                    DbVal::Int(if payload.catalogo_activo { 1 } else { 0 }),
+                    DbVal::Text(payload.catalogo_mensaje.trim().to_string()),
+                    DbVal::Text(payload.whatsapp_tienda.trim().to_string()),
+                ],
+            )
+            .await?;
+    }
+
+    Ok(Json(get_configuracion_state(&state).await?))
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ProbarAlegraRequest {
+    pub email: Option<String>,
+    pub token: Option<String>,
+}
+
+/// Prueba las credenciales de Alegra y devuelve empresa, plantillas DIAN, impuestos e ítems.
+pub async fn probar_alegra(
+    State(state): State<AppState>,
+    payload: Option<Json<ProbarAlegraRequest>>,
+) -> Result<Json<AlegraDiagnostico>, AppError> {
+    let req = payload.map(|p| p.0).unwrap_or_default();
+    let saved = get_alegra_credentials(&state).await?;
+
+    let email = req
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| saved.as_ref().map(|(e, _)| e.clone()))
+        .ok_or_else(|| {
+            AppError::BadRequest(
+                "Ingresa el correo de tu cuenta Alegra (o configura ALEGRA_EMAIL).".to_string(),
+            )
+        })?;
+
+    let token = req
+        .token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| saved.as_ref().map(|(_, t)| t.clone()))
+        .ok_or_else(|| {
+            AppError::BadRequest(
+                "Ingresa tu Token API de Alegra (o configura ALEGRA_TOKEN).".to_string(),
+            )
+        })?;
+
+    let client = AlegraClient::new(&email, &token, state.alegra_base_url.as_deref())
+        .map_err(AppError::BadRequest)?;
+    let diag = client.diagnosticar().await.map_err(AppError::BadRequest)?;
+    Ok(Json(diag))
 }
 
 pub async fn generar_respaldo(State(state): State<AppState>) -> Result<Json<Value>, AppError> {

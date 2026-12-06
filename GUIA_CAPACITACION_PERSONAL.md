@@ -12,11 +12,12 @@
 
 ---
 
-## 2. Conoce las 4 pestañas inferiores
-- **Inicio:** resumen de ingresos del mes y del día, prendas alquiladas, **alertas de devoluciones vencidas** y **vestuarios con stock bajo**.
+## 2. Conoce las 5 pestañas inferiores
+- **Inicio:** resumen de ingresos del mes y del día, enlace para compartir el **Catálogo Público (`/catalogo`)**, alertas de **solicitudes pendientes**, **devoluciones vencidas** y **vestuarios con stock bajo**.
 - **Vestuarios:** catálogo completo para buscar, agregar, editar precios/stock o eliminar prendas.
-- **Alquilar:** carrito para armar un alquiler y emitir la **Factura Electrónica**.
-- **Facturas:** historial de todas las facturas activas, vencidas y devueltas.
+- **Solicitudes:** reservas y agendamientos enviados por los clientes desde el catálogo público para aprobar en 1 clic.
+- **Alquilar:** carrito para armar un alquiler y emitir la factura.
+- **Facturas:** historial de todas las facturas activas, vencidas, devueltas y su estado ante la **DIAN (Alegra)**.
 
 ---
 
@@ -59,7 +60,21 @@ Cuando el cliente devuelva los vestuarios:
 
 ---
 
-## 7. Consejos diarios para el equipo
+## 7. Cómo atender Solicitudes de Clientes (`/catalogo`)
+1. Comparte el enlace de tu catálogo público (`tu-sitio.com/catalogo`) en WhatsApp o Instagram usando el botón **Copiar link** en **Inicio**.
+2. Cuando un cliente agenda un vestuario, aparece un aviso amarillo en **Inicio** y un contador en la pestaña **Solicitudes** *(el stock aún no se descuenta)*.
+3. Abre la solicitud, revisa las prendas y fechas y toca **✓ Aprobar y Convertir en Alquiler / Factura**: el sistema descuenta el stock y crea la factura lista para enviar por WhatsApp.
+
+---
+
+## 8. Cómo emitir Factura Electrónica DIAN con Alegra
+1. *(Solo la primera vez)* Ve a **Ajustes** → sección **Facturación Electrónica DIAN (Alegra)**, ingresa tu correo y Token API de Alegra, toca **Probar Conexión y Cargar Catálogos**, elige tu resolución DIAN (y si manejan IVA o no) y guarda.
+2. En cualquier factura de **Facturas**, abre el detalle y toca **Emitir Factura DIAN (Alegra)**.
+3. Verifica la cédula/NIT, correo del cliente, forma y método de pago, y confirma. El sistema emitirá la factura en Alegra, guardará el **número DIAN**, **CUFE**, y enlaces directos al **PDF** y **XML**.
+
+---
+
+## 9. Consejos diarios para el equipo
 - Revisa **Inicio** cada mañana para ver qué clientes tienen **devolución para hoy o vencida** y escribirles por WhatsApp.
 - Si ves vestuarios en **Alertas de Stock Bajo**, revisa si hace falta marcar devoluciones pendientes o reponer inventario.
 - En **Ajustes** (ícono de engranaje arriba a la derecha) puedes descargar el inventario o las facturas en **Excel (CSV)** cuando administración lo solicite.

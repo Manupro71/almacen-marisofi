@@ -29,15 +29,18 @@ Esta guía te permite tener **Almacén Marisofi** funcionando desde tu celular *
 1. Entra a https://render.com e inicia sesión con GitHub (**no pide tarjeta**).
 2. Haz clic en **New + → Web Service** y selecciona tu repositorio `almacen-marisofi`.
 3. Render detectará automáticamente el `Dockerfile` (si pregunta *Language/Runtime*, elige **Docker** y plan **Free**).
-4. En **Environment Variables**, agrega estas 4 variables:
+4. En **Environment Variables**, agrega estas variables:
    - `ADMIN_USER` = `marisofi` *(o el usuario que prefieras)*
    - `ADMIN_PASSWORD` = *(tu contraseña secreta para entrar desde el celular)*
    - `TURSO_DATABASE_URL` = *(la URL `libsql://...` que copiaste de Turso)*
    - `TURSO_AUTH_TOKEN` = *(el token que copiaste de Turso)*
+   - **Opcionales (Alegra DIAN):** `ALEGRA_EMAIL` y `ALEGRA_TOKEN` *(también puedes guardarlas directamente desde Ajustes dentro de la app)*
+   - **Opcionales (Wompi):** `WOMPI_PRIVATE_KEY` y `WOMPI_EVENTS_SECRET`
 5. Haz clic en **Deploy Web Service**.
 
-En unos minutos Render te dará tu enlace permanente con HTTPS, por ejemplo:
-`https://almacen-marisofi.onrender.com`
+En unos minutos Render te dará tu enlace permanente con HTTPS:
+- **Panel administrativo (con contraseña):** `https://almacen-marisofi.onrender.com`
+- **Catálogo público para clientes (sin contraseña):** `https://almacen-marisofi.onrender.com/catalogo`
 
 ---
 

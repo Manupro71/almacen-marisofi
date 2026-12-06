@@ -264,6 +264,9 @@ pub struct AppState {
     pub auth: AuthConfig,
     pub wompi_private_key: Option<String>,
     pub wompi_events_secret: Option<String>,
+    pub alegra_email: Option<String>,
+    pub alegra_token: Option<String>,
+    pub alegra_base_url: Option<String>,
 }
 
 struct Migration {
@@ -369,6 +372,70 @@ Migration {
         "ALTER TABLE facturas ADD COLUMN pago_fecha TEXT",
         "CREATE INDEX IF NOT EXISTS idx_facturas_wompi_link_id ON facturas(wompi_link_id)",
     ],
+},
+Migration {
+    version: 4,
+    name: "solicitudes_clientes_y_alegra_dian",
+    statements: &[
+        // Tabla de solicitudes de alquiler realizadas por clientes en /catalogo
+        "CREATE TABLE IF NOT EXISTS solicitudes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            codigo_solicitud TEXT NOT NULL UNIQUE,
+            cliente_nombre TEXT NOT NULL,
+            cliente_telefono TEXT NOT NULL,
+            cliente_documento TEXT NOT NULL DEFAULT '',
+            cliente_email TEXT NOT NULL DEFAULT '',
+            fecha_evento TEXT NOT NULL,
+            fecha_devolucion TEXT NOT NULL,
+            estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+            subtotal_estimado REAL NOT NULL DEFAULT 0.0,
+            deposito_estimado REAL NOT NULL DEFAULT 0.0,
+            notas TEXT NOT NULL DEFAULT '',
+            factura_id INTEGER,
+            creado_en TEXT NOT NULL,
+            actualizado_en TEXT NOT NULL,
+            FOREIGN KEY (factura_id) REFERENCES facturas(id) ON DELETE SET NULL
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_solicitudes_estado ON solicitudes(estado)",
+        "CREATE INDEX IF NOT EXISTS idx_solicitudes_fecha_evento ON solicitudes(fecha_evento)",
+        "CREATE TABLE IF NOT EXISTS solicitud_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            solicitud_id INTEGER NOT NULL,
+            vestuario_id INTEGER,
+            codigo_vestuario TEXT NOT NULL,
+            nombre_vestuario TEXT NOT NULL,
+            talla TEXT NOT NULL DEFAULT '',
+            categoria TEXT NOT NULL DEFAULT '',
+            cantidad INTEGER NOT NULL,
+            precio_unitario REAL NOT NULL,
+            subtotal REAL NOT NULL,
+            FOREIGN KEY (solicitud_id) REFERENCES solicitudes(id) ON DELETE CASCADE,
+            FOREIGN KEY (vestuario_id) REFERENCES vestuarios(id) ON DELETE SET NULL
+        )",
+        "CREATE INDEX IF NOT EXISTS idx_solicitud_items_solicitud_id ON solicitud_items(solicitud_id)",
+        // Campos fiscales y de integración Alegra DIAN en facturas
+        "ALTER TABLE facturas ADD COLUMN cliente_tipo_doc TEXT NOT NULL DEFAULT 'CC'",
+        "ALTER TABLE facturas ADD COLUMN cliente_email TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN alegra_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN alegra_numero TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN alegra_cufe TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN alegra_estado TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN alegra_pdf_url TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN alegra_xml_url TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN alegra_error TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN alegra_emitida_en TEXT",
+        // Configuración de Alegra DIAN y Catálogo Público
+        "ALTER TABLE configuracion ADD COLUMN alegra_email TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE configuracion ADD COLUMN alegra_token TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE configuracion ADD COLUMN alegra_plantilla_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE configuracion ADD COLUMN alegra_item_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE configuracion ADD COLUMN alegra_aplicar_iva INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE configuracion ADD COLUMN alegra_tax_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE configuracion ADD COLUMN alegra_timbrar_dian INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE configuracion ADD COLUMN catalogo_activo INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE configuracion ADD COLUMN catalogo_mensaje TEXT NOT NULL DEFAULT 'Explora nuestros vestuarios disponibles y agenda tu alquiler en minutos.'",
+        "ALTER TABLE configuracion ADD COLUMN whatsapp_tienda TEXT NOT NULL DEFAULT ''",
+    ],
 }];
 
 pub async fn init_db(
@@ -449,20 +516,72 @@ async fn run_migrations(db: &DbBackend) -> Result<(), AppError> {
     Ok(())
 }
 
+pub async fn get_alegra_credentials(state: &AppState) -> Result<Option<(String, String)>, AppError> {
+    if let (Some(email), Some(token)) = (state.alegra_email.as_ref(), state.alegra_token.as_ref()) {
+        if !email.trim().is_empty() && !token.trim().is_empty() {
+            return Ok(Some((email.trim().to_string(), token.trim().to_string())));
+        }
+    }
+
+    if let Some(row) = state
+        .db
+        .query_opt(
+            "SELECT alegra_email, alegra_token FROM configuracion WHERE id = 1",
+            vec![],
+        )
+        .await?
+    {
+        let email = row.string(0)?;
+        let token = row.string(1)?;
+        if !email.trim().is_empty() && !token.trim().is_empty() {
+            return Ok(Some((email.trim().to_string(), token.trim().to_string())));
+        }
+    }
+
+    Ok(None)
+}
+
+pub async fn get_configuracion_state(state: &AppState) -> Result<ConfiguracionAlmacen, AppError> {
+    let alegra_env = state.alegra_email.is_some() && state.alegra_token.is_some();
+    get_configuracion(
+        &state.db,
+        state.wompi_private_key.is_some(),
+        state.wompi_events_secret.is_some(),
+        state.alegra_email.as_deref(),
+        alegra_env,
+    )
+    .await
+}
+
 pub async fn get_configuracion(
     db: &DbBackend,
     wompi_activo: bool,
     wompi_webhook_activo: bool,
+    env_alegra_email: Option<&str>,
+    alegra_desde_env: bool,
 ) -> Result<ConfiguracionAlmacen, AppError> {
     let row = db
         .query_opt(
             "SELECT nombre_almacen, nit, telefono, direccion, moneda, prefijo_factura, mensaje_pie,
-                    nequi_numero, link_pago_base
+                    nequi_numero, link_pago_base,
+                    alegra_email, alegra_token, alegra_plantilla_id, alegra_item_id,
+                    alegra_aplicar_iva, alegra_tax_id, alegra_timbrar_dian,
+                    catalogo_activo, catalogo_mensaje, whatsapp_tienda
              FROM configuracion WHERE id = 1",
             vec![],
         )
         .await?
         .ok_or_else(|| AppError::NotFound("Configuración no encontrada".to_string()))?;
+
+    let db_alegra_email = row.string(9)?;
+    let db_alegra_token = row.string(10)?;
+    let alegra_activo =
+        alegra_desde_env || (!db_alegra_email.trim().is_empty() && !db_alegra_token.trim().is_empty());
+    let effective_email = if alegra_desde_env {
+        env_alegra_email.unwrap_or("").to_string()
+    } else {
+        db_alegra_email
+    };
 
     Ok(ConfiguracionAlmacen {
         nombre_almacen: row.string(0)?,
@@ -476,6 +595,18 @@ pub async fn get_configuracion(
         link_pago_base: row.string(8)?,
         wompi_activo,
         wompi_webhook_activo,
+        alegra_email: effective_email,
+        alegra_token: None,
+        alegra_activo,
+        alegra_desde_env,
+        alegra_plantilla_id: row.string(11)?,
+        alegra_item_id: row.string(12)?,
+        alegra_aplicar_iva: row.i64(13)? != 0,
+        alegra_tax_id: row.string(14)?,
+        alegra_timbrar_dian: row.i64(15)? != 0,
+        catalogo_activo: row.i64(16)? != 0,
+        catalogo_mensaje: row.string(17)?,
+        whatsapp_tienda: row.string(18)?,
     })
 }
 

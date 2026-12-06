@@ -9,16 +9,20 @@ Sistema de gestión de inventarios para vestuarios de baile desarrollado en **Ru
    - Consultar, buscar y filtrar por categoría o disponibilidad.
    - Modificar datos completos o realizar **ajuste rápido de precio y stock** con un toque.
    - Eliminar vestuarios (protegido contra borrado si tienen alquileres activos; conserva siempre el historial de facturas anteriores).
-2. **Facturación Electrónica de Alquileres**:
-   - Encabezado con el nombre del almacén (**Almacén Marisofi**, configurable desde Ajustes).
-   - Fecha del día de alquiler y **fecha para devolver** especificada por el usuario (con atajos rápidos `+1`, `+2`, `+3`, `+7` días).
-   - Detalle de vestuarios alquilados, cantidades, subtotales, descuento, depósito y código electrónico de verificación.
+2. **Portal Público para Clientes (`/catalogo`) y Solicitudes**:
+   - Catálogo público en vivo (sin contraseña para el cliente) conectado al inventario real: búsqueda, filtros por categoría, talla y disponibilidad.
+   - Los clientes pueden seleccionar varios vestuarios, elegir fechas y enviar una **solicitud de alquiler** con código de seguimiento (`SOL-AAAA-XXXX`) y confirmación opcional por WhatsApp.
+   - Las solicitudes llegan a la pestaña **Solicitudes** del panel administrativo sin descontar stock hasta que el almacén las **apruebe y convierta en alquiler/factura en 1 clic**.
+3. **Facturación Electrónica DIAN con Alegra + Pagos Wompi**:
+   - Encabezado con el nombre del almacén (**Almacén Marisofi**, configurable desde Ajustes), fecha de alquiler y **fecha para devolver**.
+   - Integración directa con la API de **Alegra Colombia** para emitir y timbrar **Facturas Electrónicas validadas por la DIAN** (creación automática de contactos DIAN, soporte de IVA configurable, obtención de número DIAN, **CUFE**, enlace **PDF** y **XML** oficial).
+   - Generación de links de pago **Wompi** (Nequi / PSE / Tarjetas) con webhook SHA-256 automático.
    - Descuento automático del stock disponible al emitir la factura y **reposición automática** al marcarla como devuelta o anularla.
    - Vista imprimible / **Guardar como PDF** y botón **Compartir / WhatsApp**.
-3. **Panel Inteligente y Mantenimiento**:
-   - Alertas automáticas de **alquileres vencidos**, devoluciones para hoy y **vestuarios con stock bajo**.
-   - Exportación en un clic a **CSV** (Excel) de inventario y facturas.
-   - Respaldo automático y manual de la base de datos SQLite.
+4. **Panel Inteligente y Mantenimiento**:
+   - Alertas automáticas de **solicitudes pendientes**, **alquileres vencidos**, devoluciones para hoy y **vestuarios con stock bajo**.
+   - Exportación en un clic a **CSV** (Excel) de inventario y facturas (incluyendo número DIAN y CUFE).
+   - Respaldo automático y manual de la base de datos SQLite / nube Turso.
 
 ## Cómo Iniciar el Sistema
 
