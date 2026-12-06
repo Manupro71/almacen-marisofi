@@ -32,6 +32,10 @@ async fn main() {
 
     let turso_url = std::env::var("TURSO_DATABASE_URL").ok();
     let turso_token = std::env::var("TURSO_AUTH_TOKEN").ok();
+    let wompi_private_key = std::env::var("WOMPI_PRIVATE_KEY")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let admin_user = std::env::var("ADMIN_USER").unwrap_or_else(|_| "marisofi".to_string());
     let admin_password = std::env::var("ADMIN_PASSWORD").ok();
     let auth = build_auth_config(admin_user, admin_password);
@@ -50,6 +54,7 @@ async fn main() {
         uploads_dir,
         backups_dir,
         auth: auth.clone(),
+        wompi_private_key: wompi_private_key.clone(),
     };
 
     let router = build_router(state, static_dir);
@@ -79,6 +84,14 @@ async fn main() {
             "Activada (usuario/contraseña)"
         } else {
             "Desactivada (modo local)"
+        }
+    );
+    println!(
+        "  Pagos Wompi    : {}",
+        if wompi_private_key.is_some() {
+            "Activo (links Nequi / PSE automáticos)"
+        } else {
+            "Manual (Nequi / link configurado en Ajustes)"
         }
     );
     println!("============================================================");

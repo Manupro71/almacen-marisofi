@@ -102,6 +102,8 @@ pub struct Factura {
     pub total: f64,
     pub notas: String,
     pub creado_en: String,
+    pub link_pago: String,
+    pub pago_estado: String,
     pub items: Vec<FacturaItem>,
 }
 
@@ -127,7 +129,14 @@ pub struct CrearFactura {
     pub deposito_total: Option<f64>,
     #[serde(default)]
     pub notas: String,
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
     pub items: Vec<CrearFacturaItem>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ActualizarPagoRequest {
+    pub pago_estado: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -151,6 +160,12 @@ pub struct ConfiguracionAlmacen {
     pub moneda: String,
     pub prefijo_factura: String,
     pub mensaje_pie: String,
+    #[serde(default)]
+    pub nequi_numero: String,
+    #[serde(default)]
+    pub link_pago_base: String,
+    #[serde(default)]
+    pub wompi_activo: bool,
 }
 
 #[derive(Debug, Serialize)]

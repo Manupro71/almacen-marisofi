@@ -1,8 +1,8 @@
 [package]
 name = "marisofi-inventario"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
-description = "Sistema de Gestión de Inventarios y Facturación Electrónica para Almacén Marisofi (Rust + Turso/SQLite)"
+description = "Sistema de Gestión de Inventarios y Facturación Electrónica para Almacén Marisofi (Rust + Turso/SQLite + Wompi)"
 
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
@@ -12,6 +12,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 libsql = { version = "0.6", default-features = false, features = ["remote", "tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 tracing = "0.1"

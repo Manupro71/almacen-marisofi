@@ -1,6 +1,10 @@
 use crate::db::{get_configuracion, AppState, DbBackend, DbVal};
 use crate::error::AppError;
-use crate::models::{CrearFactura, DevolverFacturaRequest, Factura, FacturaItem, FiltroFacturas};
+use crate::models::{
+    ActualizarPagoRequest, CrearFactura, DevolverFacturaRequest, Factura, FacturaItem,
+    FiltroFacturas,
+};
+use crate::pagos;
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
@@ -21,7 +25,8 @@ pub async fn cargar_factura_por_id(db: &DbBackend, id: i64) -> Result<Factura, A
             "SELECT id, numero_factura, codigo_verificacion, nombre_almacen, nit_almacen,
                     telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
                     cliente_documento, fecha_alquiler, fecha_devolucion, fecha_devuelto_real,
-                    estado, subtotal, descuento, deposito_total, total, notas, creado_en
+                    estado, subtotal, descuento, deposito_total, total, notas, creado_en,
+                    link_pago, pago_estado
              FROM facturas WHERE id = ?1",
             vec![DbVal::Int(id)],
         )
@@ -54,6 +59,8 @@ pub async fn cargar_factura_por_id(db: &DbBackend, id: i64) -> Result<Factura, A
         total: row.f64(17)?,
         notas: row.string(18)?,
         creado_en: row.string(19)?,
+        link_pago: row.string(20)?,
+        pago_estado: row.string(21)?,
         items: Vec::new(),
     };
 
@@ -144,6 +151,30 @@ pub async fn crear_factura(
     State(state): State<AppState>,
     Json(payload): Json<CrearFactura>,
 ) -> Result<(StatusCode, Json<Factura>), AppError> {
+    // Protección anti-duplicados (idempotencia): si el usuario toca varias veces
+    // o la red reintenta la misma factura, devolvemos la ya creada sin volver a descontar stock.
+    let idem_key = payload
+        .idempotency_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    if let Some(ref key) = idem_key {
+        if let Some(existing) = state
+            .db
+            .query_opt(
+                "SELECT id FROM facturas WHERE idempotency_key = ?1",
+                vec![DbVal::Text(key.clone())],
+            )
+            .await?
+        {
+            let existing_id = existing.i64(0)?;
+            let factura = cargar_factura_por_id(&state.db, existing_id).await?;
+            return Ok((StatusCode::OK, Json(factura)));
+        }
+    }
+
     let cliente_nombre = payload.cliente_nombre.trim().to_string();
     if cliente_nombre.is_empty() {
         return Err(AppError::BadRequest(
@@ -189,7 +220,7 @@ pub async fn crear_factura(
         ));
     }
 
-    let config = get_configuracion(&state.db).await?;
+    let config = get_configuracion(&state.db, state.wompi_private_key.is_some()).await?;
 
     // Validar primero todos los ítems antes de descontar stock
     let mut detalles_validados = Vec::new();
@@ -290,6 +321,33 @@ pub async fn crear_factura(
         .collect::<String>()
         .to_uppercase();
 
+    // Generar link de pago automático en Wompi (Nequi + PSE + Tarjetas) si está configurado,
+    // o usar el link de pago fijo configurado en Ajustes.
+    let monto_cobro = total + deposito_total;
+    let link_pago = if let Some(ref wompi_key) = state.wompi_private_key {
+        match pagos::crear_link_wompi(
+            wompi_key,
+            &numero_factura,
+            &config.nombre_almacen,
+            &cliente_nombre,
+            monto_cobro,
+        )
+        .await
+        {
+            Ok(url) => url,
+            Err(err) => {
+                tracing::warn!(
+                    "No se pudo generar link Wompi para {}: {}",
+                    numero_factura,
+                    err
+                );
+                config.link_pago_base.clone()
+            }
+        }
+    } else {
+        config.link_pago_base.clone()
+    };
+
     state
         .db
         .execute(
@@ -297,8 +355,9 @@ pub async fn crear_factura(
                 numero_factura, codigo_verificacion, nombre_almacen, nit_almacen,
                 telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
                 cliente_documento, fecha_alquiler, fecha_devolucion, estado,
-                subtotal, descuento, deposito_total, total, notas, creado_en
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ACTIVO', ?12, ?13, ?14, ?15, ?16, ?17)",
+                subtotal, descuento, deposito_total, total, notas, creado_en,
+                idempotency_key, link_pago, pago_estado
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ACTIVO', ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, 'PENDIENTE')",
             vec![
                 DbVal::Text(numero_factura.clone()),
                 DbVal::Text(codigo_verificacion),
@@ -317,6 +376,8 @@ pub async fn crear_factura(
                 DbVal::Float(total),
                 DbVal::Text(payload.notas.trim().to_string()),
                 DbVal::Text(now),
+                DbVal::from(idem_key),
+                DbVal::Text(link_pago),
             ],
         )
         .await?;
@@ -454,6 +515,63 @@ pub async fn anular_factura(
     Ok(Json(cargar_factura_por_id(&state.db, id).await?))
 }
 
+pub async fn actualizar_pago(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(payload): Json<ActualizarPagoRequest>,
+) -> Result<Json<Factura>, AppError> {
+    let estado = payload.pago_estado.trim().to_uppercase();
+    if estado != "PAGADO" && estado != "PENDIENTE" {
+        return Err(AppError::BadRequest(
+            "Estado de pago inválido (use PAGADO o PENDIENTE)".to_string(),
+        ));
+    }
+
+    let _ = cargar_factura_por_id(&state.db, id).await?;
+    state
+        .db
+        .execute(
+            "UPDATE facturas SET pago_estado = ?1 WHERE id = ?2",
+            vec![DbVal::Text(estado), DbVal::Int(id)],
+        )
+        .await?;
+
+    Ok(Json(cargar_factura_por_id(&state.db, id).await?))
+}
+
+pub async fn regenerar_link_pago(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Factura>, AppError> {
+    let factura = cargar_factura_por_id(&state.db, id).await?;
+    let wompi_key = state.wompi_private_key.as_deref().ok_or_else(|| {
+        AppError::BadRequest(
+            "Wompi no está configurado aún. Agrega la variable WOMPI_PRIVATE_KEY en Render para generar links automáticos de Nequi y PSE.".to_string(),
+        )
+    })?;
+
+    let monto_cobro = factura.total + factura.deposito_total;
+    let url = pagos::crear_link_wompi(
+        wompi_key,
+        &factura.numero_factura,
+        &factura.nombre_almacen,
+        &factura.cliente_nombre,
+        monto_cobro,
+    )
+    .await
+    .map_err(AppError::BadRequest)?;
+
+    state
+        .db
+        .execute(
+            "UPDATE facturas SET link_pago = ?1 WHERE id = ?2",
+            vec![DbVal::Text(url), DbVal::Int(id)],
+        )
+        .await?;
+
+    Ok(Json(cargar_factura_por_id(&state.db, id).await?))
+}
+
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -466,7 +584,7 @@ pub async fn factura_html(
     Path(id): Path<i64>,
 ) -> Result<Html<String>, AppError> {
     let factura = cargar_factura_por_id(&state.db, id).await?;
-    let config = get_configuracion(&state.db).await?;
+    let config = get_configuracion(&state.db, state.wompi_private_key.is_some()).await?;
     let moneda = escape_html(&config.moneda);
 
     let mut rows_html = String::new();
@@ -614,8 +732,10 @@ pub async fn factura_html(
         {descuento_row}
         <div class="row grand"><span>Total Alquiler</span><span>{moneda}{total:.2}</span></div>
         {deposito_row}
+        {total_retiro_row}
       </div>
 
+      {pago_box_html}
       {notas_html}
     </div>
     <div class="footer">
@@ -668,6 +788,39 @@ pub async fn factura_html(
             format!("<div class=\"row\" style=\"color:#6b5f66;\"><span>Depósito / Garantía</span><span>{}{:.2}</span></div>", moneda, factura.deposito_total)
         } else {
             String::new()
+        },
+        total_retiro_row = if factura.deposito_total > 0.0 {
+            format!(
+                "<div class=\"row\" style=\"font-weight:800;border-top:1px solid #ede5e8;padding-top:6px;margin-top:4px;\"><span>Total a pagar para retirar</span><span>{}{:.2}</span></div>",
+                moneda,
+                factura.total + factura.deposito_total
+            )
+        } else {
+            String::new()
+        },
+        pago_box_html = {
+            let mut parts = Vec::new();
+            if !factura.link_pago.is_empty() {
+                let url_esc = escape_html(&factura.link_pago);
+                parts.push(format!(
+                    "<div><strong>Link de pago (Nequi / PSE / Tarjetas):</strong><br><a href=\"{u}\" target=\"_blank\" style=\"color:#7c1d43;word-break:break-all;font-weight:700;\">{u}</a></div>",
+                    u = url_esc
+                ));
+            }
+            if !config.nequi_numero.is_empty() {
+                parts.push(format!(
+                    "<div style=\"margin-top:6px;\"><strong>Transferencia directa Nequi:</strong> {}</div>",
+                    escape_html(&config.nequi_numero)
+                ));
+            }
+            if parts.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "<div style=\"margin-top:16px;padding:14px;background:#fdf6e7;border:1px solid #ead4a3;border-radius:10px;font-size:13px;\">{}</div>",
+                    parts.join("")
+                )
+            }
         },
         notas_html = if factura.notas.is_empty() {
             String::new()

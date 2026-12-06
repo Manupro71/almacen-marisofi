@@ -262,6 +262,7 @@ pub struct AppState {
     pub uploads_dir: PathBuf,
     pub backups_dir: PathBuf,
     pub auth: AuthConfig,
+    pub wompi_private_key: Option<String>,
 }
 
 struct Migration {
@@ -344,6 +345,18 @@ const MIGRATIONS: &[Migration] = &[Migration {
         )",
         "CREATE INDEX IF NOT EXISTS idx_factura_items_factura_id ON factura_items(factura_id)",
     ],
+},
+Migration {
+    version: 2,
+    name: "facturas_idempotencia_y_pago",
+    statements: &[
+        "ALTER TABLE facturas ADD COLUMN idempotency_key TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_facturas_idempotency ON facturas(idempotency_key)",
+        "ALTER TABLE facturas ADD COLUMN link_pago TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN pago_estado TEXT NOT NULL DEFAULT 'PENDIENTE'",
+        "ALTER TABLE configuracion ADD COLUMN nequi_numero TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE configuracion ADD COLUMN link_pago_base TEXT NOT NULL DEFAULT ''",
+    ],
 }];
 
 pub async fn init_db(
@@ -424,10 +437,14 @@ async fn run_migrations(db: &DbBackend) -> Result<(), AppError> {
     Ok(())
 }
 
-pub async fn get_configuracion(db: &DbBackend) -> Result<ConfiguracionAlmacen, AppError> {
+pub async fn get_configuracion(
+    db: &DbBackend,
+    wompi_activo: bool,
+) -> Result<ConfiguracionAlmacen, AppError> {
     let row = db
         .query_opt(
-            "SELECT nombre_almacen, nit, telefono, direccion, moneda, prefijo_factura, mensaje_pie
+            "SELECT nombre_almacen, nit, telefono, direccion, moneda, prefijo_factura, mensaje_pie,
+                    nequi_numero, link_pago_base
              FROM configuracion WHERE id = 1",
             vec![],
         )
@@ -442,6 +459,9 @@ pub async fn get_configuracion(db: &DbBackend) -> Result<ConfiguracionAlmacen, A
         moneda: row.string(4)?,
         prefijo_factura: row.string(5)?,
         mensaje_pie: row.string(6)?,
+        nequi_numero: row.string(7)?,
+        link_pago_base: row.string(8)?,
+        wompi_activo,
     })
 }
 

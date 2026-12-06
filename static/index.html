@@ -328,7 +328,7 @@
           <textarea id="vDescripcion" rows="2" placeholder="Detalles, piezas que incluye, cuidados..."></textarea>
         </div>
         <div class="modal-footer-actions">
-          <button type="submit" class="btn-primary btn-block">Guardar Vestuario</button>
+          <button type="submit" class="btn-primary btn-block" id="btnGuardarVestuario">Guardar Vestuario</button>
           <button type="button" class="btn-danger-outline btn-block hidden" id="btnEliminarVestuarioModal">Eliminar Vestuario</button>
         </div>
       </form>
@@ -357,7 +357,7 @@
             <button type="button" class="step-btn" id="aPlus">+</button>
           </div>
         </div>
-        <button type="submit" class="btn-primary btn-block">Aplicar Cambios</button>
+        <button type="submit" class="btn-primary btn-block" id="btnAplicarAjuste">Aplicar Cambios</button>
       </form>
     </div>
   </div>
@@ -428,7 +428,18 @@
             <label for="cfgPie">Mensaje al pie de factura</label>
             <textarea id="cfgPie" rows="2"></textarea>
           </div>
-          <button type="submit" class="btn-primary btn-block">Guardar Configuración</button>
+          <hr class="divider">
+          <h4 class="subhead">Pagos (Nequi / PSE / Wompi)</h4>
+          <div id="wompiStatusBadge" class="store-badge-preview"></div>
+          <div class="form-group">
+            <label for="cfgNequi">Número Nequi del almacén (para transferencias)</label>
+            <input type="tel" id="cfgNequi" placeholder="Ej. 300 123 4567">
+          </div>
+          <div class="form-group">
+            <label for="cfgLinkPago">Link de pago fijo (opcional, ej. Wompi/Bold si no usas API)</label>
+            <input type="url" id="cfgLinkPago" placeholder="https://checkout.wompi.co/l/...">
+          </div>
+          <button type="submit" class="btn-primary btn-block" id="btnGuardarSettings">Guardar Configuración</button>
         </form>
 
         <hr class="divider">
@@ -459,7 +470,7 @@
           <label for="loginPass">Contraseña</label>
           <input type="password" id="loginPass" autocomplete="current-password" required placeholder="••••••••">
         </div>
-        <button type="submit" class="btn-primary btn-block btn-lg">Entrar</button>
+        <button type="submit" class="btn-primary btn-block btn-lg" id="btnLoginSubmit">Entrar</button>
       </form>
     </div>
   </div>

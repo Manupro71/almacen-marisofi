@@ -24,6 +24,7 @@ async fn setup_test_app(admin_password: Option<String>) -> (axum::Router, PathBu
         uploads_dir,
         backups_dir,
         auth: build_auth_config("marisofi".to_string(), admin_password),
+        wompi_private_key: None,
     };
 
     (build_router(state, static_dir), tmp_dir)
@@ -93,7 +94,19 @@ async fn flujo_completo_vestuarios_y_factura_electronica() {
     assert_eq!(actualizado["stock_disponible"], 7);
     assert_eq!(actualizado["precio_alquiler"], 50000.0);
 
-    // 3. Emitir factura electrónica para alquiler de 3 unidades
+    // 3. Emitir factura electrónica para alquiler de 3 unidades (con idempotency_key)
+    let idem_payload = json!({
+        "cliente_nombre": "Camila Torres",
+        "cliente_telefono": "3001234567",
+        "fecha_alquiler": "2026-12-05",
+        "fecha_devolucion": "2026-12-10",
+        "idempotency_key": "test-idem-001",
+        "items": [
+            { "vestuario_id": vid, "cantidad": 3 }
+        ]
+    })
+    .to_string();
+
     let res = app
         .clone()
         .oneshot(
@@ -101,18 +114,7 @@ async fn flujo_completo_vestuarios_y_factura_electronica() {
                 .method("POST")
                 .uri("/api/facturas")
                 .header("content-type", "application/json")
-                .body(Body::from(
-                    json!({
-                        "cliente_nombre": "Camila Torres",
-                        "cliente_telefono": "3001234567",
-                        "fecha_alquiler": "2026-12-05",
-                        "fecha_devolucion": "2026-12-10",
-                        "items": [
-                            { "vestuario_id": vid, "cantidad": 3 }
-                        ]
-                    })
-                    .to_string(),
-                ))
+                .body(Body::from(idem_payload.clone()))
                 .unwrap(),
         )
         .await
@@ -125,6 +127,23 @@ async fn flujo_completo_vestuarios_y_factura_electronica() {
     assert_eq!(factura["fecha_devolucion"], "2026-12-10");
     assert_eq!(factura["total"], 150000.0);
     assert_eq!(factura["items"][0]["cantidad"], 3);
+
+    // 3b. Reenvío duplicado con la misma idempotency_key NO debe crear otra factura ni descontar stock
+    let res_dup = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/facturas")
+                .header("content-type", "application/json")
+                .body(Body::from(idem_payload))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_dup.status(), StatusCode::OK);
+    let factura_dup = body_to_json(res_dup.into_body()).await;
+    assert_eq!(factura_dup["id"].as_i64().unwrap(), fid);
 
     // 4. Verificar descuento automático de stock disponible (7 - 3 = 4)
     let res = app

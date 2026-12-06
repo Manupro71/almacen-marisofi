@@ -23,7 +23,7 @@ pub async fn health() -> Json<Value> {
 pub async fn dashboard(
     State(state): State<AppState>,
 ) -> Result<Json<ResumenDashboard>, AppError> {
-    let config = get_configuracion(&state.db).await?;
+    let config = get_configuracion(&state.db, state.wompi_private_key.is_some()).await?;
     let hoy = Local::now().format("%Y-%m-%d").to_string();
     let mes_prefijo = format!("{}%", Local::now().format("%Y-%m"));
 
@@ -147,7 +147,9 @@ pub async fn dashboard(
 pub async fn obtener_configuracion(
     State(state): State<AppState>,
 ) -> Result<Json<ConfiguracionAlmacen>, AppError> {
-    Ok(Json(get_configuracion(&state.db).await?))
+    Ok(Json(
+        get_configuracion(&state.db, state.wompi_private_key.is_some()).await?,
+    ))
 }
 
 pub async fn actualizar_configuracion(
@@ -177,7 +179,8 @@ pub async fn actualizar_configuracion(
         .execute(
             "UPDATE configuracion
              SET nombre_almacen = ?1, nit = ?2, telefono = ?3, direccion = ?4,
-                 moneda = ?5, prefijo_factura = ?6, mensaje_pie = ?7
+                 moneda = ?5, prefijo_factura = ?6, mensaje_pie = ?7,
+                 nequi_numero = ?8, link_pago_base = ?9
              WHERE id = 1",
             vec![
                 DbVal::Text(nombre.to_string()),
@@ -187,11 +190,15 @@ pub async fn actualizar_configuracion(
                 DbVal::Text(moneda),
                 DbVal::Text(prefijo),
                 DbVal::Text(payload.mensaje_pie.trim().to_string()),
+                DbVal::Text(payload.nequi_numero.trim().to_string()),
+                DbVal::Text(payload.link_pago_base.trim().to_string()),
             ],
         )
         .await?;
 
-    Ok(Json(get_configuracion(&state.db).await?))
+    Ok(Json(
+        get_configuracion(&state.db, state.wompi_private_key.is_some()).await?,
+    ))
 }
 
 pub async fn generar_respaldo(State(state): State<AppState>) -> Result<Json<Value>, AppError> {

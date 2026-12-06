@@ -3,13 +3,56 @@ const state = {
     nombre_almacen: 'Almacén Marisofi',
     moneda: '$',
     prefijo_factura: 'FAC',
+    nequi_numero: '',
+    link_pago_base: '',
+    wompi_activo: false,
   },
   vestuarios: [],
   facturas: [],
   categoriaFiltro: 'Todas',
   estadoFacturaFiltro: 'TODOS',
   carrito: [], // { vestuario, cantidad }
+  facturaIdemKey: null,
 };
+
+const pendingActions = new Set();
+
+function generateIdemKey() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return `fac-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/// Bloquea cualquier acción o botón desde el primer clic hasta que termine la petición al servidor.
+async function withActionLock(key, btn, loadingText, fn) {
+  if (pendingActions.has(key)) return;
+  pendingActions.add(key);
+  const originalText = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    if (loadingText) btn.textContent = loadingText;
+  }
+  try {
+    return await fn();
+  } finally {
+    pendingActions.delete(key);
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.remove('is-loading');
+      if (loadingText) btn.textContent = originalText;
+    }
+  }
+}
+
+/// Normaliza números de celular colombianos para WhatsApp (ej: 3001234567 -> 573001234567)
+function normalizarTelefonoColombia(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10 && digits.startsWith('3')) {
+    return `57${digits}`;
+  }
+  return digits;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -324,6 +367,7 @@ async function addToCartById(id, goToTab = false) {
     }
 
     updateCartBadge();
+    state.facturaIdemKey = generateIdemKey();
     renderCarrito();
     showToast(`Agregado: ${v.nombre}`);
     if (goToTab) switchTab('alquilar');
@@ -346,6 +390,7 @@ function changeCartQty(id, delta) {
     item.cantidad = next;
   }
   updateCartBadge();
+  state.facturaIdemKey = generateIdemKey();
   renderCarrito();
 }
 
@@ -490,6 +535,34 @@ async function openFacturaModal(id) {
         ? '<span class="badge badge-ok">DEVUELTO</span>'
         : '<span class="badge badge-muted">ANULADO</span>';
 
+    const pagoBadge =
+      f.pago_estado === 'PAGADO'
+        ? '<span class="badge badge-ok">PAGADO</span>'
+        : '<span class="badge badge-warn">PAGO PENDIENTE</span>';
+
+    const montoRetiro = Number(f.total || 0) + Number(f.deposito_total || 0);
+    const linkPago = (f.link_pago || state.config.link_pago_base || '').trim();
+    const nequiNum = (state.config.nequi_numero || '').trim();
+
+    let payBoxHtml = '';
+    if (linkPago || nequiNum || state.config.wompi_activo) {
+      payBoxHtml = `
+        <div class="pay-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <strong>Pago (Nequi / PSE)</strong>
+            ${pagoBadge}
+          </div>
+          ${linkPago ? `<div style="margin-top:5px;word-break:break-all;font-size:12px;"><a href="${escapeHtml(linkPago)}" target="_blank" style="color:#7c1d43;font-weight:700">${escapeHtml(linkPago)}</a></div>` : ''}
+          ${nequiNum ? `<div style="margin-top:4px;font-size:12px;">Nequi: <strong>${escapeHtml(nequiNum)}</strong></div>` : ''}
+          <div class="pay-box-actions">
+            ${linkPago ? `<a class="btn-primary" href="${escapeHtml(linkPago)}" target="_blank">Abrir Link de Pago</a>` : ''}
+            ${linkPago ? `<button type="button" class="btn-outline" onclick="copiarTexto('${escapeHtml(linkPago).replace(/'/g, "\\'")}', 'Link de pago copiado')">Copiar Link</button>` : ''}
+            ${!linkPago && state.config.wompi_activo ? `<button type="button" class="btn-primary" id="btnGenWompi" onclick="regenerarLinkPago(${f.id}, this)">Generar Link Nequi/PSE</button>` : ''}
+            ${nequiNum ? `<button type="button" class="btn-outline" onclick="copiarTexto('${escapeHtml(nequiNum).replace(/'/g, "\\'")}', 'Número Nequi copiado')">Copiar Nequi</button>` : ''}
+          </div>
+        </div>`;
+    }
+
     const rows = f.items
       .map(
         (i) => `
@@ -500,6 +573,9 @@ async function openFacturaModal(id) {
         </tr>`
       )
       .join('');
+
+    const phoneOk = Boolean(normalizarTelefonoColombia(f.cliente_telefono));
+    const waLabel = phoneOk ? 'Enviar al WhatsApp del Cliente' : 'Enviar por WhatsApp';
 
     $('modalFacturaContent').innerHTML = `
       <div class="receipt-box">
@@ -539,15 +615,19 @@ async function openFacturaModal(id) {
           ${f.descuento > 0 ? `<div class="summary-line"><span>Descuento</span><strong>-${formatMoney(f.descuento)}</strong></div>` : ''}
           <div class="summary-line total"><span>Total Alquiler</span><strong>${formatMoney(f.total)}</strong></div>
           ${f.deposito_total > 0 ? `<div class="summary-line" style="color:#6e6067"><span>Depósito / Garantía</span><strong>${formatMoney(f.deposito_total)}</strong></div>` : ''}
+          ${f.deposito_total > 0 ? `<div class="summary-line" style="font-weight:800"><span>Total para retirar</span><strong>${formatMoney(montoRetiro)}</strong></div>` : ''}
           ${f.notas ? `<div style="margin-top:8px;font-size:12px;color:#6e6067"><strong>Notas:</strong> ${escapeHtml(f.notas)}</div>` : ''}
+          ${payBoxHtml}
         </div>
       </div>
 
       <div class="receipt-actions">
+        <button type="button" class="btn-whatsapp" style="grid-column: span 2" onclick="enviarPorWhatsApp(${f.id}, this)">${waLabel}</button>
         <a class="btn-primary text-center" style="text-decoration:none" href="/api/facturas/${f.id}/html" target="_blank">Imprimir / PDF</a>
-        <button type="button" class="btn-soft" onclick="compartirFactura(${f.id})">Compartir / WhatsApp</button>
-        ${f.estado === 'ACTIVO' ? `<button type="button" class="btn-success" style="grid-column: span 2" onclick="marcarDevuelto(${f.id})">Marcar como Devuelto (Reponer Stock)</button>` : ''}
-        ${f.estado === 'ACTIVO' ? `<button type="button" class="btn-danger-outline" style="grid-column: span 2" onclick="anularFactura(${f.id})">Anular Factura</button>` : ''}
+        <button type="button" class="btn-soft" onclick="copiarResumenFactura(${f.id})">Copiar Texto</button>
+        ${f.estado !== 'ANULADO' ? `<button type="button" class="btn-outline" style="grid-column: span 2" onclick="cambiarEstadoPago(${f.id}, '${f.pago_estado === 'PAGADO' ? 'PENDIENTE' : 'PAGADO'}', this)">${f.pago_estado === 'PAGADO' ? 'Marcar Pago Pendiente' : 'Marcar como Pagado'}</button>` : ''}
+        ${f.estado === 'ACTIVO' ? `<button type="button" class="btn-success" style="grid-column: span 2" onclick="marcarDevuelto(${f.id}, this)">Marcar como Devuelto (Reponer Stock)</button>` : ''}
+        ${f.estado === 'ACTIVO' ? `<button type="button" class="btn-danger-outline" style="grid-column: span 2" onclick="anularFactura(${f.id}, this)">Anular Factura</button>` : ''}
       </div>`;
 
     openModal('modalFactura');
@@ -556,83 +636,156 @@ async function openFacturaModal(id) {
   }
 }
 
-async function compartirFactura(id) {
+function construirTextoFactura(f) {
+  const prendas = f.items
+    .map((i) => `• ${i.nombre_vestuario} (Talla ${i.talla}) x${i.cantidad} = ${formatMoney(i.subtotal)}`)
+    .join('\n');
+  const montoRetiro = Number(f.total || 0) + Number(f.deposito_total || 0);
+  const linkPago = (f.link_pago || state.config.link_pago_base || '').trim();
+  const nequiNum = (state.config.nequi_numero || '').trim();
+
+  return [
+    `*${f.nombre_almacen}*`,
+    `Factura Electrónica: *${f.numero_factura}*`,
+    `Cliente: ${f.cliente_nombre}`,
+    `Fecha alquiler: ${f.fecha_alquiler}`,
+    `Fecha para devolver: *${f.fecha_devolucion}*`,
+    ``,
+    `*Vestuarios alquilados:*`,
+    prendas,
+    ``,
+    f.descuento > 0 ? `Descuento: -${formatMoney(f.descuento)}` : null,
+    `Total alquiler: *${formatMoney(f.total)}*`,
+    f.deposito_total > 0 ? `Depósito / Garantía: ${formatMoney(f.deposito_total)}` : null,
+    f.deposito_total > 0 ? `*Total para retirar: ${formatMoney(montoRetiro)}*` : null,
+    linkPago ? `\n*Paga aquí (Nequi / PSE / Tarjeta):*\n${linkPago}` : null,
+    !linkPago && nequiNum ? `\n*Pago por Nequi:* ${nequiNum} (Valor: ${formatMoney(montoRetiro)})` : null,
+    linkPago && nequiNum ? `También puedes transferir a Nequi: ${nequiNum}` : null,
+    ``,
+    `Cód. Verificación: ${f.codigo_verificacion}`,
+  ]
+    .filter((line) => line !== null)
+    .join('\n');
+}
+
+async function enviarPorWhatsApp(id, btn) {
+  await withActionLock(`wa-${id}`, btn, 'Abriendo WhatsApp...', async () => {
+    try {
+      const f = await api(`/api/facturas/${id}`);
+      const texto = construirTextoFactura(f);
+      const phone = normalizarTelefonoColombia(f.cliente_telefono);
+      const url = phone
+        ? `https://wa.me/${phone}?text=${encodeURIComponent(texto)}`
+        : `https://wa.me/?text=${encodeURIComponent(texto)}`;
+
+      if (!phone) {
+        showToast('Esta factura no tiene teléfono; elige el contacto en WhatsApp');
+      }
+      window.open(url, '_blank');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+async function copiarResumenFactura(id) {
   try {
     const f = await api(`/api/facturas/${id}`);
-    const prendas = f.items
-      .map((i) => `• ${i.nombre_vestuario} (Talla ${i.talla}) x${i.cantidad} = ${formatMoney(i.subtotal)}`)
-      .join('\n');
-    const texto = [
-      `*${f.nombre_almacen}*`,
-      `Factura Electrónica: ${f.numero_factura}`,
-      `Cliente: ${f.cliente_nombre}`,
-      `Fecha alquiler: ${f.fecha_alquiler}`,
-      `Fecha para devolver: *${f.fecha_devolucion}*`,
-      ``,
-      `*Vestuarios alquilados:*`,
-      prendas,
-      ``,
-      `Total: *${formatMoney(f.total)}*`,
-      f.deposito_total > 0 ? `Depósito: ${formatMoney(f.deposito_total)}` : null,
-      `Cód. Verificación: ${f.codigo_verificacion}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    if (navigator.share) {
-      await navigator.share({ title: `Factura ${f.numero_factura}`, text: texto });
-      return;
-    }
-
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(texto);
-      showToast('Resumen de factura copiado al portapapeles');
-    }
-
-    const phone = (f.cliente_telefono || '').replace(/\D/g, '');
-    if (phone) {
-      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(texto)}`, '_blank');
-    }
+    const texto = construirTextoFactura(f);
+    await copiarTexto(texto, 'Factura copiada al portapapeles');
   } catch (err) {
-    if (err.name !== 'AbortError') showToast(err.message, true);
+    showToast(err.message, true);
   }
 }
 
-async function marcarDevuelto(id) {
+async function copiarTexto(texto, msgOk) {
+  try {
+    await navigator.clipboard.writeText(texto);
+    showToast(msgOk || 'Copiado');
+  } catch {
+    showToast('No se pudo copiar automáticamente', true);
+  }
+}
+
+async function cambiarEstadoPago(id, nuevoEstado, btn) {
+  await withActionLock(`pago-${id}`, btn, 'Actualizando...', async () => {
+    try {
+      await api(`/api/facturas/${id}/pago`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pago_estado: nuevoEstado }),
+      });
+      showToast(nuevoEstado === 'PAGADO' ? 'Factura marcada como PAGADA' : 'Pago marcado como pendiente');
+      await openFacturaModal(id);
+      loadFacturas();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+async function regenerarLinkPago(id, btn) {
+  await withActionLock(`wompi-${id}`, btn, 'Generando link...', async () => {
+    try {
+      await api(`/api/facturas/${id}/link-pago`, { method: 'POST' });
+      showToast('Link de pago Nequi/PSE generado');
+      await openFacturaModal(id);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+async function marcarDevuelto(id, btn) {
   if (!confirm('¿Confirmas que los vestuarios fueron devueltos? El stock disponible se repondrá automáticamente.')) {
     return;
   }
-  try {
-    await api(`/api/facturas/${id}/devolver`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ notas_devolucion: 'Devuelto en buen estado' }),
-    });
-    showToast('Devolución registrada y stock repuesto');
-    closeModal('modalFactura');
-    loadFacturas();
-    loadDashboard();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  await withActionLock(`devolver-${id}`, btn, 'Registrando devolución...', async () => {
+    try {
+      await api(`/api/facturas/${id}/devolver`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notas_devolucion: 'Devuelto en buen estado' }),
+      });
+      showToast('Devolución registrada y stock repuesto');
+      closeModal('modalFactura');
+      loadFacturas();
+      loadDashboard();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
 }
 
-async function anularFactura(id) {
+async function anularFactura(id, btn) {
   if (!confirm('¿Deseas anular esta factura? Si estaba activa, el stock se devolverá al inventario.')) {
     return;
   }
-  try {
-    await api(`/api/facturas/${id}/anular`, { method: 'POST' });
-    showToast('Factura anulada correctamente');
-    closeModal('modalFactura');
-    loadFacturas();
-    loadDashboard();
-  } catch (err) {
-    showToast(err.message, true);
-  }
+  await withActionLock(`anular-${id}`, btn, 'Anulando...', async () => {
+    try {
+      await api(`/api/facturas/${id}/anular`, { method: 'POST' });
+      showToast('Factura anulada correctamente');
+      closeModal('modalFactura');
+      loadFacturas();
+      loadDashboard();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
 }
 
 // ==================== CONFIGURACIÓN ====================
+async function loadConfiguracion() {
+  try {
+    const cfg = await api('/api/configuracion');
+    state.config = cfg;
+    $('headerStoreName').textContent = cfg.nombre_almacen;
+    $('previewStoreName').textContent = cfg.nombre_almacen;
+  } catch {
+    // silencioso si no hay sesión aún
+  }
+}
+
 async function openSettingsModal() {
   try {
     const cfg = await api('/api/configuracion');
@@ -644,6 +797,11 @@ async function openSettingsModal() {
     $('cfgMoneda').value = cfg.moneda;
     $('cfgPrefijo').value = cfg.prefijo_factura;
     $('cfgPie').value = cfg.mensaje_pie;
+    $('cfgNequi').value = cfg.nequi_numero || '';
+    $('cfgLinkPago').value = cfg.link_pago_base || '';
+    $('wompiStatusBadge').innerHTML = cfg.wompi_activo
+      ? '<strong>Wompi automático activo:</strong> cada factura genera su link único para Nequi, PSE y Tarjetas.'
+      : '<strong>Modo manual:</strong> pon tu número Nequi abajo. Para links automáticos con monto exacto (Nequi/PSE), agrega <code>WOMPI_PRIVATE_KEY</code> en Render.';
     openModal('modalSettings');
   } catch (err) {
     showToast(err.message, true);
@@ -739,67 +897,73 @@ function initEvents() {
     }
   });
 
-  // Save Vestuario
+  // Save Vestuario (bloqueo anti-doble clic)
   $('formVestuario').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const id = $('vId').value;
-    const body = {
-      codigo: $('vCodigo').value.trim() || null,
-      nombre: $('vNombre').value.trim(),
-      categoria: $('vCategoria').value,
-      talla: $('vTalla').value,
-      color: $('vColor').value.trim(),
-      precio_alquiler: Number($('vPrecio').value || 0),
-      deposito: Number($('vDeposito').value || 0),
-      stock_total: parseInt($('vStockTotal').value || '0', 10),
-      descripcion: $('vDescripcion').value.trim(),
-      imagen_url: $('vImagenUrl').value.trim() || null,
-    };
-    if (id && $('vStockDisp').value !== '') {
-      body.stock_disponible = parseInt($('vStockDisp').value, 10);
-    }
-
-    try {
-      if (id) {
-        await api(`/api/vestuarios/${id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        showToast('Vestuario actualizado');
-      } else {
-        await api('/api/vestuarios', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        showToast('Vestuario agregado al inventario');
+    const btn = $('btnGuardarVestuario');
+    await withActionLock('save-vestuario', btn, 'Guardando...', async () => {
+      const id = $('vId').value;
+      const body = {
+        codigo: $('vCodigo').value.trim() || null,
+        nombre: $('vNombre').value.trim(),
+        categoria: $('vCategoria').value,
+        talla: $('vTalla').value,
+        color: $('vColor').value.trim(),
+        precio_alquiler: Number($('vPrecio').value || 0),
+        deposito: Number($('vDeposito').value || 0),
+        stock_total: parseInt($('vStockTotal').value || '0', 10),
+        descripcion: $('vDescripcion').value.trim(),
+        imagen_url: $('vImagenUrl').value.trim() || null,
+      };
+      if (id && $('vStockDisp').value !== '') {
+        body.stock_disponible = parseInt($('vStockDisp').value, 10);
       }
-      closeModal('modalVestuario');
-      loadVestuarios();
-      loadDashboard();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+
+      try {
+        if (id) {
+          await api(`/api/vestuarios/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          showToast('Vestuario actualizado');
+        } else {
+          await api('/api/vestuarios', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          showToast('Vestuario agregado al inventario');
+        }
+        closeModal('modalVestuario');
+        loadVestuarios();
+        loadDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
   });
 
-  // Delete Vestuario
+  // Delete Vestuario (bloqueo anti-doble clic)
   $('btnEliminarVestuarioModal').addEventListener('click', async () => {
     const id = $('vId').value;
     if (!id) return;
     if (!confirm('¿Seguro que deseas eliminar este vestuario del inventario?')) return;
-    try {
-      await api(`/api/vestuarios/${id}`, { method: 'DELETE' });
-      showToast('Vestuario eliminado');
-      closeModal('modalVestuario');
-      loadVestuarios();
-      loadDashboard();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    const btn = $('btnEliminarVestuarioModal');
+    await withActionLock(`del-vestuario-${id}`, btn, 'Eliminando...', async () => {
+      try {
+        await api(`/api/vestuarios/${id}`, { method: 'DELETE' });
+        showToast('Vestuario eliminado');
+        closeModal('modalVestuario');
+        loadVestuarios();
+        loadDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
   });
 
-  // Ajuste Rápido
+  // Ajuste Rápido (bloqueo anti-doble clic)
   $('aMinus').addEventListener('click', () => {
     const cur = parseInt($('aStockDisp').value || '0', 10);
     $('aStockDisp').value = Math.max(0, cur - 1);
@@ -811,22 +975,25 @@ function initEvents() {
   $('formAjuste').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = $('aId').value;
-    try {
-      await api(`/api/vestuarios/${id}/ajuste`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nuevo_precio: Number($('aPrecio').value || 0),
-          nuevo_stock_disponible: parseInt($('aStockDisp').value || '0', 10),
-        }),
-      });
-      showToast('Precio y stock actualizados');
-      closeModal('modalAjuste');
-      loadVestuarios();
-      loadDashboard();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    const btn = $('btnAplicarAjuste');
+    await withActionLock(`ajuste-${id}`, btn, 'Aplicando...', async () => {
+      try {
+        await api(`/api/vestuarios/${id}/ajuste`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nuevo_precio: Number($('aPrecio').value || 0),
+            nuevo_stock_disponible: parseInt($('aStockDisp').value || '0', 10),
+          }),
+        });
+        showToast('Precio y stock actualizados');
+        closeModal('modalAjuste');
+        loadVestuarios();
+        loadDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
   });
 
   // Quick return date chips
@@ -844,7 +1011,7 @@ function initEvents() {
 
   $('fDescuento').addEventListener('input', recalcTotals);
 
-  // Emitir Factura Electrónica
+  // Emitir Factura Electrónica (doble protección: bloqueo de botón + idempotency_key en backend)
   $('formFactura').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!state.carrito.length) {
@@ -852,91 +1019,108 @@ function initEvents() {
       return;
     }
 
-    const depInput = $('fDeposito').value.trim();
-    const payload = {
-      cliente_nombre: $('fClienteNombre').value.trim(),
-      cliente_telefono: $('fClienteTel').value.trim(),
-      cliente_documento: $('fClienteDoc').value.trim(),
-      fecha_alquiler: $('fFechaAlquiler').value,
-      fecha_devolucion: $('fFechaDevolucion').value,
-      descuento: Number($('fDescuento').value || 0),
-      deposito_total: depInput === '' ? null : Number(depInput),
-      notas: $('fNotas').value.trim(),
-      items: state.carrito.map((c) => ({
-        vestuario_id: c.vestuario.id,
-        cantidad: c.cantidad,
-      })),
-    };
+    const btn = $('btnEmitirFactura');
+    await withActionLock('emitir-factura', btn, 'Generando factura...', async () => {
+      if (!state.facturaIdemKey) {
+        state.facturaIdemKey = generateIdemKey();
+      }
+      const depInput = $('fDeposito').value.trim();
+      const payload = {
+        cliente_nombre: $('fClienteNombre').value.trim(),
+        cliente_telefono: $('fClienteTel').value.trim(),
+        cliente_documento: $('fClienteDoc').value.trim(),
+        fecha_alquiler: $('fFechaAlquiler').value,
+        fecha_devolucion: $('fFechaDevolucion').value,
+        descuento: Number($('fDescuento').value || 0),
+        deposito_total: depInput === '' ? null : Number(depInput),
+        notas: $('fNotas').value.trim(),
+        idempotency_key: state.facturaIdemKey,
+        items: state.carrito.map((c) => ({
+          vestuario_id: c.vestuario.id,
+          cantidad: c.cantidad,
+        })),
+      };
 
-    try {
-      const factura = await api('/api/facturas', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      state.carrito = [];
-      updateCartBadge();
-      $('formFactura').reset();
-      $('fFechaAlquiler').value = todayIso(0);
-      $('fFechaDevolucion').value = todayIso(3);
-      renderCarrito();
-      showToast(`Factura ${factura.numero_factura} generada`);
-      openFacturaModal(factura.id);
-      loadDashboard();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+      try {
+        const factura = await api('/api/facturas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        state.carrito = [];
+        state.facturaIdemKey = null;
+        updateCartBadge();
+        $('formFactura').reset();
+        $('fFechaAlquiler').value = todayIso(0);
+        $('fFechaDevolucion').value = todayIso(3);
+        renderCarrito();
+        showToast(`Factura ${factura.numero_factura} generada`);
+        openFacturaModal(factura.id);
+        loadDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
   });
 
-  // Settings form
+  // Settings form (bloqueo anti-doble clic)
   $('formSettings').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try {
-      const cfg = await api('/api/configuracion', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nombre_almacen: $('cfgNombre').value.trim(),
-          nit: $('cfgNit').value.trim(),
-          telefono: $('cfgTel').value.trim(),
-          direccion: $('cfgDir').value.trim(),
-          moneda: $('cfgMoneda').value.trim() || '$',
-          prefijo_factura: $('cfgPrefijo').value.trim() || 'FAC',
-          mensaje_pie: $('cfgPie').value.trim(),
-        }),
-      });
-      state.config = cfg;
-      $('headerStoreName').textContent = cfg.nombre_almacen;
-      $('previewStoreName').textContent = cfg.nombre_almacen;
-      showToast('Configuración guardada');
-      closeModal('modalSettings');
-      loadDashboard();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    const btn = $('btnGuardarSettings');
+    await withActionLock('save-settings', btn, 'Guardando...', async () => {
+      try {
+        const cfg = await api('/api/configuracion', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nombre_almacen: $('cfgNombre').value.trim(),
+            nit: $('cfgNit').value.trim(),
+            telefono: $('cfgTel').value.trim(),
+            direccion: $('cfgDir').value.trim(),
+            moneda: $('cfgMoneda').value.trim() || '$',
+            prefijo_factura: $('cfgPrefijo').value.trim() || 'FAC',
+            mensaje_pie: $('cfgPie').value.trim(),
+            nequi_numero: $('cfgNequi').value.trim(),
+            link_pago_base: $('cfgLinkPago').value.trim(),
+          }),
+        });
+        state.config = cfg;
+        $('headerStoreName').textContent = cfg.nombre_almacen;
+        $('previewStoreName').textContent = cfg.nombre_almacen;
+        showToast('Configuración guardada');
+        closeModal('modalSettings');
+        loadDashboard();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
   });
 
-  // Login & Logout
+  // Login & Logout (bloqueo anti-doble clic)
   $('formLogin').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try {
-      await api('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: $('loginUser').value.trim(),
-          password: $('loginPass').value,
-        }),
-      });
-      $('loginPass').value = '';
-      $('loginOverlay').classList.add('hidden');
-      $('btnLogout').classList.remove('hidden');
-      showToast('Bienvenido a Almacén Marisofi');
-      loadDashboard();
-      renderCarrito();
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    const btn = $('btnLoginSubmit');
+    await withActionLock('login', btn, 'Verificando...', async () => {
+      try {
+        await api('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: $('loginUser').value.trim(),
+            password: $('loginPass').value,
+          }),
+        });
+        $('loginPass').value = '';
+        $('loginOverlay').classList.add('hidden');
+        $('btnLogout').classList.remove('hidden');
+        showToast('Bienvenido a Almacén Marisofi');
+        await loadConfiguracion();
+        loadDashboard();
+        renderCarrito();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
   });
 
   $('btnLogout').addEventListener('click', async () => {
@@ -946,14 +1130,17 @@ function initEvents() {
     showToast('Sesión cerrada');
   });
 
-  // Backup
+  // Backup (bloqueo anti-doble clic)
   $('btnCrearBackup').addEventListener('click', async () => {
-    try {
-      const res = await api('/api/respaldo', { method: 'POST' });
-      showToast(res.mensaje);
-    } catch (err) {
-      showToast(err.message, true);
-    }
+    const btn = $('btnCrearBackup');
+    await withActionLock('backup', btn, 'Creando respaldo...', async () => {
+      try {
+        const res = await api('/api/respaldo', { method: 'POST' });
+        showToast(res.mensaje);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
   });
 }
 
@@ -963,7 +1150,11 @@ window.openAjusteModal = openAjusteModal;
 window.addToCartById = addToCartById;
 window.changeCartQty = changeCartQty;
 window.openFacturaModal = openFacturaModal;
-window.compartirFactura = compartirFactura;
+window.enviarPorWhatsApp = enviarPorWhatsApp;
+window.copiarResumenFactura = copiarResumenFactura;
+window.copiarTexto = copiarTexto;
+window.cambiarEstadoPago = cambiarEstadoPago;
+window.regenerarLinkPago = regenerarLinkPago;
 window.marcarDevuelto = marcarDevuelto;
 window.anularFactura = anularFactura;
 
@@ -978,10 +1169,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       $('loginOverlay').classList.remove('hidden');
     } else {
       if (auth.enabled) $('btnLogout').classList.remove('hidden');
+      await loadConfiguracion();
       loadDashboard();
       renderCarrito();
     }
   } catch {
+    await loadConfiguracion();
     loadDashboard();
     renderCarrito();
   }

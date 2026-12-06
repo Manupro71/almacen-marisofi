@@ -494,6 +494,51 @@ html, body {
 
 .btn-primary:active { background: var(--primary-dark); }
 
+button:disabled,
+.is-loading {
+  opacity: 0.62 !important;
+  pointer-events: none !important;
+  cursor: wait !important;
+}
+
+.btn-whatsapp {
+  background: #16a34a;
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: none;
+  text-align: center;
+}
+
+.pay-box {
+  background: var(--gold-soft);
+  border: 1px solid #ead4a3;
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.pay-box-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.pay-box-actions a,
+.pay-box-actions button {
+  flex: 1;
+  text-align: center;
+  text-decoration: none;
+  font-size: 12px;
+  padding: 8px 10px;
+}
+
 .btn-outline {
   background: var(--surface);
   color: var(--text);
