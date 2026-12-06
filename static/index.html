@@ -437,9 +437,30 @@
           <button type="button" class="btn-outline" id="btnCrearBackup">Crear Respaldo BD</button>
           <a class="btn-outline text-center" href="/api/exportar/inventario.csv" download>Exportar Inventario CSV</a>
           <a class="btn-outline text-center" href="/api/exportar/facturas.csv" download>Exportar Facturas CSV</a>
+          <button type="button" class="btn-danger-outline hidden" id="btnLogout">Cerrar Sesión</button>
         </div>
         <p class="version-note" id="versionNote">Motor Rust · SQLite con migraciones automáticas</p>
       </div>
+    </div>
+  </div>
+
+  <!-- LOGIN OVERLAY (solo activo cuando ADMIN_PASSWORD está configurado en el servidor) -->
+  <div id="loginOverlay" class="login-overlay hidden">
+    <div class="login-card">
+      <div class="brand-logo login-logo">M</div>
+      <h2>Almacén Marisofi</h2>
+      <p class="login-sub">Inicia sesión para gestionar el inventario y las facturas electrónicas</p>
+      <form id="formLogin">
+        <div class="form-group">
+          <label for="loginUser">Usuario</label>
+          <input type="text" id="loginUser" value="marisofi" autocomplete="username" required>
+        </div>
+        <div class="form-group">
+          <label for="loginPass">Contraseña</label>
+          <input type="password" id="loginPass" autocomplete="current-password" required placeholder="••••••••">
+        </div>
+        <button type="submit" class="btn-primary btn-block btn-lg">Entrar</button>
+      </form>
     </div>
   </div>
 

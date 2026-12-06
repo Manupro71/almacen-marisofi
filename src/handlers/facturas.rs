@@ -1,4 +1,4 @@
-use crate::db::{get_configuracion, AppState};
+use crate::db::{get_configuracion, AppState, DbBackend, DbVal};
 use crate::error::AppError;
 use crate::models::{CrearFactura, DevolverFacturaRequest, Factura, FacturaItem, FiltroFacturas};
 use axum::{
@@ -8,74 +8,78 @@ use axum::{
     Json,
 };
 use chrono::{Local, NaiveDate};
-use rusqlite::{params, Connection};
 use uuid::Uuid;
 
 fn hoy_iso() -> String {
     Local::now().format("%Y-%m-%d").to_string()
 }
 
-pub fn cargar_factura_por_id(conn: &Connection, id: i64) -> Result<Factura, AppError> {
+pub async fn cargar_factura_por_id(db: &DbBackend, id: i64) -> Result<Factura, AppError> {
     let hoy = hoy_iso();
-    let mut factura = conn.query_row(
-        "SELECT id, numero_factura, codigo_verificacion, nombre_almacen, nit_almacen,
-                telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
-                cliente_documento, fecha_alquiler, fecha_devolucion, fecha_devuelto_real,
-                estado, subtotal, descuento, deposito_total, total, notas, creado_en
-         FROM facturas WHERE id = ?1",
-        params![id],
-        |row| {
-            let estado: String = row.get(13)?;
-            let fecha_devolucion: String = row.get(11)?;
-            let esta_vencida = estado == "ACTIVO" && fecha_devolucion < hoy;
-            Ok(Factura {
-                id: row.get(0)?,
-                numero_factura: row.get(1)?,
-                codigo_verificacion: row.get(2)?,
-                nombre_almacen: row.get(3)?,
-                nit_almacen: row.get(4)?,
-                telefono_almacen: row.get(5)?,
-                direccion_almacen: row.get(6)?,
-                cliente_nombre: row.get(7)?,
-                cliente_telefono: row.get(8)?,
-                cliente_documento: row.get(9)?,
-                fecha_alquiler: row.get(10)?,
-                fecha_devolucion,
-                fecha_devuelto_real: row.get(12)?,
-                estado,
-                esta_vencida,
-                subtotal: row.get(14)?,
-                descuento: row.get(15)?,
-                deposito_total: row.get(16)?,
-                total: row.get(17)?,
-                notas: row.get(18)?,
-                creado_en: row.get(19)?,
-                items: Vec::new(),
-            })
-        },
-    )?;
+    let row = db
+        .query_opt(
+            "SELECT id, numero_factura, codigo_verificacion, nombre_almacen, nit_almacen,
+                    telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
+                    cliente_documento, fecha_alquiler, fecha_devolucion, fecha_devuelto_real,
+                    estado, subtotal, descuento, deposito_total, total, notas, creado_en
+             FROM facturas WHERE id = ?1",
+            vec![DbVal::Int(id)],
+        )
+        .await?
+        .ok_or_else(|| AppError::NotFound("Factura no encontrada".to_string()))?;
 
-    let mut stmt = conn.prepare(
-        "SELECT id, factura_id, vestuario_id, codigo_vestuario, nombre_vestuario,
-                talla, categoria, cantidad, precio_unitario, subtotal
-         FROM factura_items WHERE factura_id = ?1 ORDER BY id ASC",
-    )?;
-    factura.items = stmt
-        .query_map(params![id], |row| {
-            Ok(FacturaItem {
-                id: row.get(0)?,
-                factura_id: row.get(1)?,
-                vestuario_id: row.get(2)?,
-                codigo_vestuario: row.get(3)?,
-                nombre_vestuario: row.get(4)?,
-                talla: row.get(5)?,
-                categoria: row.get(6)?,
-                cantidad: row.get(7)?,
-                precio_unitario: row.get(8)?,
-                subtotal: row.get(9)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
+    let estado = row.string(13)?;
+    let fecha_devolucion = row.string(11)?;
+    let esta_vencida = estado == "ACTIVO" && fecha_devolucion < hoy;
+
+    let mut factura = Factura {
+        id: row.i64(0)?,
+        numero_factura: row.string(1)?,
+        codigo_verificacion: row.string(2)?,
+        nombre_almacen: row.string(3)?,
+        nit_almacen: row.string(4)?,
+        telefono_almacen: row.string(5)?,
+        direccion_almacen: row.string(6)?,
+        cliente_nombre: row.string(7)?,
+        cliente_telefono: row.string(8)?,
+        cliente_documento: row.string(9)?,
+        fecha_alquiler: row.string(10)?,
+        fecha_devolucion,
+        fecha_devuelto_real: row.opt_string(12)?,
+        estado,
+        esta_vencida,
+        subtotal: row.f64(14)?,
+        descuento: row.f64(15)?,
+        deposito_total: row.f64(16)?,
+        total: row.f64(17)?,
+        notas: row.string(18)?,
+        creado_en: row.string(19)?,
+        items: Vec::new(),
+    };
+
+    let item_rows = db
+        .query_all(
+            "SELECT id, factura_id, vestuario_id, codigo_vestuario, nombre_vestuario,
+                    talla, categoria, cantidad, precio_unitario, subtotal
+             FROM factura_items WHERE factura_id = ?1 ORDER BY id ASC",
+            vec![DbVal::Int(id)],
+        )
+        .await?;
+
+    for r in &item_rows {
+        factura.items.push(FacturaItem {
+            id: r.i64(0)?,
+            factura_id: r.i64(1)?,
+            vestuario_id: r.opt_i64(2)?,
+            codigo_vestuario: r.string(3)?,
+            nombre_vestuario: r.string(4)?,
+            talla: r.string(5)?,
+            categoria: r.string(6)?,
+            cantidad: r.i64(7)?,
+            precio_unitario: r.f64(8)?,
+            subtotal: r.f64(9)?,
+        });
+    }
 
     Ok(factura)
 }
@@ -84,24 +88,22 @@ pub async fn listar_facturas(
     State(state): State<AppState>,
     Query(filtro): Query<FiltroFacturas>,
 ) -> Result<Json<Vec<Factura>>, AppError> {
-    let conn = state
-        .db
-        .lock()
-        .map_err(|_| AppError::Internal("Error bloqueando conexión DB".to_string()))?;
-
     let hoy = hoy_iso();
     let mut sql = String::from("SELECT id FROM facturas WHERE 1=1");
-    let mut values: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+    let mut values: Vec<DbVal> = Vec::new();
+    let mut idx = 1;
 
     if let Some(q) = filtro.q.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
         let pattern = format!("%{}%", q);
-        sql.push_str(
-            " AND (numero_factura LIKE ? OR cliente_nombre LIKE ? OR cliente_telefono LIKE ? OR cliente_documento LIKE ?
-                   OR EXISTS (SELECT 1 FROM factura_items fi WHERE fi.factura_id = facturas.id AND fi.nombre_vestuario LIKE ?))",
-        );
+        sql.push_str(&format!(
+            " AND (numero_factura LIKE ?{} OR cliente_nombre LIKE ?{} OR cliente_telefono LIKE ?{} OR cliente_documento LIKE ?{}
+                   OR EXISTS (SELECT 1 FROM factura_items fi WHERE fi.factura_id = facturas.id AND fi.nombre_vestuario LIKE ?{}))",
+            idx, idx + 1, idx + 2, idx + 3, idx + 4
+        ));
         for _ in 0..5 {
-            values.push(Box::new(pattern.clone()));
+            values.push(DbVal::Text(pattern.clone()));
         }
+        idx += 5;
     }
 
     if let Some(estado) = filtro
@@ -111,25 +113,21 @@ pub async fn listar_facturas(
         .filter(|s| !s.is_empty() && *s != "TODOS")
     {
         if estado == "VENCIDO" {
-            sql.push_str(" AND estado = 'ACTIVO' AND fecha_devolucion < ?");
-            values.push(Box::new(hoy));
+            sql.push_str(&format!(" AND estado = 'ACTIVO' AND fecha_devolucion < ?{}", idx));
+            values.push(DbVal::Text(hoy));
         } else {
-            sql.push_str(" AND estado = ?");
-            values.push(Box::new(estado.to_string()));
+            sql.push_str(&format!(" AND estado = ?{}", idx));
+            values.push(DbVal::Text(estado.to_string()));
         }
     }
 
     sql.push_str(" ORDER BY id DESC");
 
-    let params_refs: Vec<&dyn rusqlite::ToSql> = values.iter().map(|v| v.as_ref()).collect();
-    let mut stmt = conn.prepare(&sql)?;
-    let ids = stmt
-        .query_map(params_refs.as_slice(), |row| row.get::<_, i64>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut facturas = Vec::with_capacity(ids.len());
-    for id in ids {
-        facturas.push(cargar_factura_por_id(&conn, id)?);
+    let rows = state.db.query_all(&sql, values).await?;
+    let mut facturas = Vec::with_capacity(rows.len());
+    for r in &rows {
+        let id = r.i64(0)?;
+        facturas.push(cargar_factura_por_id(&state.db, id).await?);
     }
 
     Ok(Json(facturas))
@@ -139,12 +137,7 @@ pub async fn obtener_factura(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<Factura>, AppError> {
-    let conn = state
-        .db
-        .lock()
-        .map_err(|_| AppError::Internal("Error bloqueando conexión DB".to_string()))?;
-
-    Ok(Json(cargar_factura_por_id(&conn, id)?))
+    Ok(Json(cargar_factura_por_id(&state.db, id).await?))
 }
 
 pub async fn crear_factura(
@@ -196,15 +189,9 @@ pub async fn crear_factura(
         ));
     }
 
-    let mut conn = state
-        .db
-        .lock()
-        .map_err(|_| AppError::Internal("Error bloqueando conexión DB".to_string()))?;
+    let config = get_configuracion(&state.db).await?;
 
-    let config = get_configuracion(&conn)?;
-    let tx = conn.transaction()?;
-
-    // Validar y acumular ítems (por si repiten vestuario_id en la misma solicitud)
+    // Validar primero todos los ítems antes de descontar stock
     let mut detalles_validados = Vec::new();
     let mut subtotal_general = 0.0_f64;
     let mut deposito_sugerido = 0.0_f64;
@@ -216,34 +203,25 @@ pub async fn crear_factura(
             ));
         }
 
-        let (codigo, nombre, talla, categoria, precio_base, deposito_unit, stock_disp): (
-            String,
-            String,
-            String,
-            String,
-            f64,
-            f64,
-            i64,
-        ) = tx
-            .query_row(
+        let r = state
+            .db
+            .query_opt(
                 "SELECT codigo, nombre, talla, categoria, precio_alquiler, deposito, stock_disponible
                  FROM vestuarios WHERE id = ?1",
-                params![item.vestuario_id],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                    ))
-                },
+                vec![DbVal::Int(item.vestuario_id)],
             )
-            .map_err(|_| {
+            .await?
+            .ok_or_else(|| {
                 AppError::NotFound(format!("Vestuario ID {} no encontrado", item.vestuario_id))
             })?;
+
+        let codigo = r.string(0)?;
+        let nombre = r.string(1)?;
+        let talla = r.string(2)?;
+        let categoria = r.string(3)?;
+        let precio_base = r.f64(4)?;
+        let deposito_unit = r.f64(5)?;
+        let stock_disp = r.i64(6)?;
 
         if stock_disp < item.cantidad {
             return Err(AppError::Conflict(format!(
@@ -263,12 +241,6 @@ pub async fn crear_factura(
         subtotal_general += sub;
         deposito_sugerido += deposito_unit * (item.cantidad as f64);
 
-        let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-        tx.execute(
-            "UPDATE vestuarios SET stock_disponible = stock_disponible - ?1, actualizado_en = ?2 WHERE id = ?3",
-            params![item.cantidad, now, item.vestuario_id],
-        )?;
-
         detalles_validados.push((
             item.vestuario_id,
             codigo,
@@ -281,12 +253,28 @@ pub async fn crear_factura(
         ));
     }
 
+    let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    for (vid, _, _, _, _, cantidad, _, _) in &detalles_validados {
+        state
+            .db
+            .execute(
+                "UPDATE vestuarios SET stock_disponible = stock_disponible - ?1, actualizado_en = ?2 WHERE id = ?3",
+                vec![DbVal::Int(*cantidad), DbVal::Text(now.clone()), DbVal::Int(*vid)],
+            )
+            .await?;
+    }
+
     let deposito_total = payload.deposito_total.unwrap_or(deposito_sugerido).max(0.0);
     let total = (subtotal_general - payload.descuento).max(0.0);
 
-    let next_num: i64 = tx
-        .query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM facturas", [], |r| r.get(0))
+    let next_num = state
+        .db
+        .query_opt("SELECT COALESCE(MAX(id), 0) + 1 FROM facturas", vec![])
+        .await?
+        .map(|r| r.i64(0))
+        .transpose()?
         .unwrap_or(1);
+
     let year = Local::now().format("%Y");
     let prefijo = if config.prefijo_factura.trim().is_empty() {
         "FAC"
@@ -301,51 +289,72 @@ pub async fn crear_factura(
         .take(12)
         .collect::<String>()
         .to_uppercase();
-    let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 
-    tx.execute(
-        "INSERT INTO facturas (
-            numero_factura, codigo_verificacion, nombre_almacen, nit_almacen,
-            telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
-            cliente_documento, fecha_alquiler, fecha_devolucion, estado,
-            subtotal, descuento, deposito_total, total, notas, creado_en
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ACTIVO', ?12, ?13, ?14, ?15, ?16, ?17)",
-        params![
-            numero_factura,
-            codigo_verificacion,
-            config.nombre_almacen,
-            config.nit,
-            config.telefono,
-            config.direccion,
-            cliente_nombre,
-            payload.cliente_telefono.trim(),
-            payload.cliente_documento.trim(),
-            fecha_alquiler,
-            fecha_devolucion,
-            subtotal_general,
-            payload.descuento,
-            deposito_total,
-            total,
-            payload.notas.trim(),
-            now
-        ],
-    )?;
+    state
+        .db
+        .execute(
+            "INSERT INTO facturas (
+                numero_factura, codigo_verificacion, nombre_almacen, nit_almacen,
+                telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
+                cliente_documento, fecha_alquiler, fecha_devolucion, estado,
+                subtotal, descuento, deposito_total, total, notas, creado_en
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ACTIVO', ?12, ?13, ?14, ?15, ?16, ?17)",
+            vec![
+                DbVal::Text(numero_factura.clone()),
+                DbVal::Text(codigo_verificacion),
+                DbVal::Text(config.nombre_almacen),
+                DbVal::Text(config.nit),
+                DbVal::Text(config.telefono),
+                DbVal::Text(config.direccion),
+                DbVal::Text(cliente_nombre),
+                DbVal::Text(payload.cliente_telefono.trim().to_string()),
+                DbVal::Text(payload.cliente_documento.trim().to_string()),
+                DbVal::Text(fecha_alquiler),
+                DbVal::Text(fecha_devolucion),
+                DbVal::Float(subtotal_general),
+                DbVal::Float(payload.descuento),
+                DbVal::Float(deposito_total),
+                DbVal::Float(total),
+                DbVal::Text(payload.notas.trim().to_string()),
+                DbVal::Text(now),
+            ],
+        )
+        .await?;
 
-    let factura_id = tx.last_insert_rowid();
+    let factura_id = state
+        .db
+        .query_opt(
+            "SELECT id FROM facturas WHERE numero_factura = ?1",
+            vec![DbVal::Text(numero_factura)],
+        )
+        .await?
+        .ok_or_else(|| AppError::Internal("No se pudo obtener el ID de la factura".to_string()))?
+        .i64(0)?;
 
     for (vid, codigo, nombre, talla, categoria, cantidad, precio_unit, sub) in detalles_validados {
-        tx.execute(
-            "INSERT INTO factura_items (
-                factura_id, vestuario_id, codigo_vestuario, nombre_vestuario,
-                talla, categoria, cantidad, precio_unitario, subtotal
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![factura_id, vid, codigo, nombre, talla, categoria, cantidad, precio_unit, sub],
-        )?;
+        state
+            .db
+            .execute(
+                "INSERT INTO factura_items (
+                    factura_id, vestuario_id, codigo_vestuario, nombre_vestuario,
+                    talla, categoria, cantidad, precio_unitario, subtotal
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                vec![
+                    DbVal::Int(factura_id),
+                    DbVal::Int(vid),
+                    DbVal::Text(codigo),
+                    DbVal::Text(nombre),
+                    DbVal::Text(talla),
+                    DbVal::Text(categoria),
+                    DbVal::Int(cantidad),
+                    DbVal::Float(precio_unit),
+                    DbVal::Float(sub),
+                ],
+            )
+            .await?;
     }
 
-    tx.commit()?;
-
-    let factura = cargar_factura_por_id(&conn, factura_id)?;
+    let factura = cargar_factura_por_id(&state.db, factura_id).await?;
     Ok((StatusCode::CREATED, Json(factura)))
 }
 
@@ -354,12 +363,7 @@ pub async fn devolver_factura(
     Path(id): Path<i64>,
     payload: Option<Json<DevolverFacturaRequest>>,
 ) -> Result<Json<Factura>, AppError> {
-    let mut conn = state
-        .db
-        .lock()
-        .map_err(|_| AppError::Internal("Error bloqueando conexión DB".to_string()))?;
-
-    let factura = cargar_factura_por_id(&conn, id)?;
+    let factura = cargar_factura_por_id(&state.db, id).await?;
     if factura.estado != "ACTIVO" {
         return Err(AppError::Conflict(format!(
             "La factura {} ya se encuentra en estado '{}'",
@@ -380,68 +384,74 @@ pub async fn devolver_factura(
         format!("{}\nDevolución: {}", factura.notas, nota_extra)
     };
 
-    let tx = conn.transaction()?;
-
     for item in &factura.items {
         if let Some(vid) = item.vestuario_id {
-            tx.execute(
-                "UPDATE vestuarios
-                 SET stock_disponible = MIN(stock_total, stock_disponible + ?1), actualizado_en = ?2
-                 WHERE id = ?3",
-                params![item.cantidad, now, vid],
-            )?;
+            state
+                .db
+                .execute(
+                    "UPDATE vestuarios
+                     SET stock_disponible = MIN(stock_total, stock_disponible + ?1), actualizado_en = ?2
+                     WHERE id = ?3",
+                    vec![
+                        DbVal::Int(item.cantidad),
+                        DbVal::Text(now.clone()),
+                        DbVal::Int(vid),
+                    ],
+                )
+                .await?;
         }
     }
 
-    tx.execute(
-        "UPDATE facturas SET estado = 'DEVUELTO', fecha_devuelto_real = ?1, notas = ?2 WHERE id = ?3",
-        params![now, nuevas_notas, id],
-    )?;
+    state
+        .db
+        .execute(
+            "UPDATE facturas SET estado = 'DEVUELTO', fecha_devuelto_real = ?1, notas = ?2 WHERE id = ?3",
+            vec![DbVal::Text(now), DbVal::Text(nuevas_notas), DbVal::Int(id)],
+        )
+        .await?;
 
-    tx.commit()?;
-
-    Ok(Json(cargar_factura_por_id(&conn, id)?))
+    Ok(Json(cargar_factura_por_id(&state.db, id).await?))
 }
 
 pub async fn anular_factura(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<Factura>, AppError> {
-    let mut conn = state
-        .db
-        .lock()
-        .map_err(|_| AppError::Internal("Error bloqueando conexión DB".to_string()))?;
-
-    let factura = cargar_factura_por_id(&conn, id)?;
+    let factura = cargar_factura_por_id(&state.db, id).await?;
     if factura.estado == "ANULADO" {
         return Err(AppError::Conflict("Esta factura ya está anulada".to_string()));
     }
 
     let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    let tx = conn.transaction()?;
-
-    // Si estaba activa, devolvemos las unidades al stock disponible
     if factura.estado == "ACTIVO" {
         for item in &factura.items {
             if let Some(vid) = item.vestuario_id {
-                tx.execute(
-                    "UPDATE vestuarios
-                     SET stock_disponible = MIN(stock_total, stock_disponible + ?1), actualizado_en = ?2
-                     WHERE id = ?3",
-                    params![item.cantidad, now, vid],
-                )?;
+                state
+                    .db
+                    .execute(
+                        "UPDATE vestuarios
+                         SET stock_disponible = MIN(stock_total, stock_disponible + ?1), actualizado_en = ?2
+                         WHERE id = ?3",
+                        vec![
+                            DbVal::Int(item.cantidad),
+                            DbVal::Text(now.clone()),
+                            DbVal::Int(vid),
+                        ],
+                    )
+                    .await?;
             }
         }
     }
 
-    tx.execute(
-        "UPDATE facturas SET estado = 'ANULADO' WHERE id = ?1",
-        params![id],
-    )?;
+    state
+        .db
+        .execute(
+            "UPDATE facturas SET estado = 'ANULADO' WHERE id = ?1",
+            vec![DbVal::Int(id)],
+        )
+        .await?;
 
-    tx.commit()?;
-
-    Ok(Json(cargar_factura_por_id(&conn, id)?))
+    Ok(Json(cargar_factura_por_id(&state.db, id).await?))
 }
 
 fn escape_html(s: &str) -> String {
@@ -455,13 +465,8 @@ pub async fn factura_html(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Html<String>, AppError> {
-    let conn = state
-        .db
-        .lock()
-        .map_err(|_| AppError::Internal("Error bloqueando conexión DB".to_string()))?;
-
-    let factura = cargar_factura_por_id(&conn, id)?;
-    let config = get_configuracion(&conn)?;
+    let factura = cargar_factura_por_id(&state.db, id).await?;
+    let config = get_configuracion(&state.db).await?;
     let moneda = escape_html(&config.moneda);
 
     let mut rows_html = String::new();
@@ -680,22 +685,18 @@ pub async fn factura_html(
 pub async fn exportar_facturas_csv(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, AppError> {
-    let conn = state
+    let rows = state
         .db
-        .lock()
-        .map_err(|_| AppError::Internal("Error bloqueando conexión DB".to_string()))?;
-
-    let mut stmt = conn.prepare("SELECT id FROM facturas ORDER BY id DESC")?;
-    let ids = stmt
-        .query_map([], |r| r.get::<_, i64>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
+        .query_all("SELECT id FROM facturas ORDER BY id DESC", vec![])
+        .await?;
 
     let mut csv = String::from(
         "\u{FEFF}NumeroFactura,Almacen,Cliente,Telefono,FechaAlquiler,FechaDevolucion,Estado,Vestuarios,Total,Deposito\n",
     );
 
-    for id in ids {
-        let f = cargar_factura_por_id(&conn, id)?;
+    for r in &rows {
+        let id = r.i64(0)?;
+        let f = cargar_factura_por_id(&state.db, id).await?;
         let items_str = f
             .items
             .iter()

@@ -3,25 +3,27 @@ use axum::{
     http::{Request, StatusCode},
 };
 use marisofi_inventario::app::build_router;
+use marisofi_inventario::auth::build_auth_config;
 use marisofi_inventario::db::{init_db, AppState};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
-fn setup_test_app() -> (axum::Router, PathBuf) {
+async fn setup_test_app(admin_password: Option<String>) -> (axum::Router, PathBuf) {
     let tmp_dir = std::env::temp_dir().join(format!("marisofi_test_{}", uuid::Uuid::new_v4()));
     let db_path = tmp_dir.join("test.db");
     let uploads_dir = tmp_dir.join("uploads");
     let backups_dir = tmp_dir.join("backups");
     let static_dir = PathBuf::from("static");
 
-    let conn = init_db(&db_path).expect("init_db failed");
+    let (db, is_remote) = init_db(&db_path, None, None).await.expect("init_db failed");
     let state = AppState {
-        db: Arc::new(Mutex::new(conn)),
+        db,
+        is_remote,
         db_path,
         uploads_dir,
         backups_dir,
+        auth: build_auth_config("marisofi".to_string(), admin_password),
     };
 
     (build_router(state, static_dir), tmp_dir)
@@ -34,7 +36,7 @@ async fn body_to_json(body: Body) -> Value {
 
 #[tokio::test]
 async fn flujo_completo_vestuarios_y_factura_electronica() {
-    let (app, tmp_dir) = setup_test_app();
+    let (app, tmp_dir) = setup_test_app(None).await;
 
     // 1. Crear vestuario
     let res = app

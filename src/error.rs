@@ -7,6 +7,7 @@ use serde_json::json;
 
 #[derive(Debug)]
 pub enum AppError {
+    Unauthorized(String),
     BadRequest(String),
     NotFound(String),
     Conflict(String),
@@ -16,6 +17,7 @@ pub enum AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            AppError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
             AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg),
             AppError::Conflict(msg) => (StatusCode::CONFLICT, msg),
@@ -43,6 +45,17 @@ impl From<rusqlite::Error> for AppError {
                 )
             }
             other => AppError::Internal(format!("Error de base de datos: {}", other)),
+        }
+    }
+}
+
+impl From<libsql::Error> for AppError {
+    fn from(err: libsql::Error) -> Self {
+        let msg = err.to_string();
+        if msg.contains("UNIQUE constraint failed") || msg.contains("FOREIGN KEY constraint failed") {
+            AppError::Conflict(format!("Conflicto de integridad en la base de datos: {}", msg))
+        } else {
+            AppError::Internal(format!("Error de base de datos Turso: {}", msg))
         }
     }
 }

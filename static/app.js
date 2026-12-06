@@ -55,10 +55,48 @@ async function api(url, options = {}) {
   } catch {
     data = text;
   }
+  if (res.status === 401 && !url.includes('/api/auth/')) {
+    $('loginOverlay').classList.remove('hidden');
+    throw new Error((data && data.error) || 'Sesión requerida');
+  }
   if (!res.ok) {
     throw new Error((data && data.error) || `Error HTTP ${res.status}`);
   }
   return data;
+}
+
+async function compressImageFile(file, maxDim = 720, quality = 0.72) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => resolve(blob ? new File([blob], 'foto.jpg', { type: 'image/jpeg' }) : file),
+          'image/jpeg',
+          quality
+        );
+      };
+      img.onerror = () => resolve(file);
+      img.src = e.target.result;
+    };
+    reader.onerror = () => resolve(file);
+    reader.readAsDataURL(file);
+  });
 }
 
 // ==================== NAVEGACIÓN ====================
@@ -683,18 +721,19 @@ function initEvents() {
     renderPickerList(filtered);
   });
 
-  // Upload photo
+  // Upload photo (comprimida en el celular para rapidez y persistencia en Turso)
   $('vFotoInput').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    const formData = new FormData();
-    formData.append('foto', file);
     try {
+      const compressed = await compressImageFile(file);
+      const formData = new FormData();
+      formData.append('foto', compressed);
       const res = await api('/api/uploads', { method: 'POST', body: formData });
       $('vImagenUrl').value = res.url;
       $('vFotoPreview').innerHTML = `<img src="${escapeHtml(res.url)}" alt="Foto"><span>Foto subida correctamente</span>`;
       $('vFotoPreview').classList.remove('hidden');
-      showToast('Imagen subida');
+      showToast('Imagen optimizada y subida');
     } catch (err) {
       showToast(err.message, true);
     }
@@ -877,6 +916,36 @@ function initEvents() {
     }
   });
 
+  // Login & Logout
+  $('formLogin').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: $('loginUser').value.trim(),
+          password: $('loginPass').value,
+        }),
+      });
+      $('loginPass').value = '';
+      $('loginOverlay').classList.add('hidden');
+      $('btnLogout').classList.remove('hidden');
+      showToast('Bienvenido a Almacén Marisofi');
+      loadDashboard();
+      renderCarrito();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  $('btnLogout').addEventListener('click', async () => {
+    await api('/api/auth/logout', { method: 'POST' });
+    closeModal('modalSettings');
+    $('loginOverlay').classList.remove('hidden');
+    showToast('Sesión cerrada');
+  });
+
   // Backup
   $('btnCrearBackup').addEventListener('click', async () => {
     try {
@@ -898,12 +967,24 @@ window.compartirFactura = compartirFactura;
 window.marcarDevuelto = marcarDevuelto;
 window.anularFactura = anularFactura;
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   $('fFechaAlquiler').value = todayIso(0);
   $('fFechaDevolucion').value = todayIso(3);
   initEvents();
-  loadDashboard();
-  renderCarrito();
+
+  try {
+    const auth = await api('/api/auth/status');
+    if (auth.enabled && !auth.authenticated) {
+      $('loginOverlay').classList.remove('hidden');
+    } else {
+      if (auth.enabled) $('btnLogout').classList.remove('hidden');
+      loadDashboard();
+      renderCarrito();
+    }
+  } catch {
+    loadDashboard();
+    renderCarrito();
+  }
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});

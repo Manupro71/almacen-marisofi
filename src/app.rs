@@ -1,6 +1,8 @@
+use crate::auth;
 use crate::db::AppState;
 use crate::handlers::{facturas, sistema, vestuarios};
 use axum::{
+    middleware,
     routing::{get, patch, post},
     Router,
 };
@@ -15,6 +17,10 @@ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
     let index_file = static_dir.join("index.html");
 
     let api_routes = Router::new()
+        // Autenticación
+        .route("/auth/status", get(auth::auth_status))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
         // Sistema y Dashboard
         .route("/health", get(sistema::health))
         .route("/dashboard", get(sistema::dashboard))
@@ -46,7 +52,11 @@ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
         .route("/facturas/{id}", get(facturas::obtener_factura))
         .route("/facturas/{id}/html", get(facturas::factura_html))
         .route("/facturas/{id}/devolver", post(facturas::devolver_factura))
-        .route("/facturas/{id}/anular", post(facturas::anular_factura));
+        .route("/facturas/{id}/anular", post(facturas::anular_factura))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        ));
 
     let cors = CorsLayer::new()
         .allow_origin(Any)
