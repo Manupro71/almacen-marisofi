@@ -55,6 +55,7 @@ pub fn build_router(state: AppState, static_dir: PathBuf) -> Router {
         .route("/facturas/{id}/anular", post(facturas::anular_factura))
         .route("/facturas/{id}/pago", post(facturas::actualizar_pago))
         .route("/facturas/{id}/link-pago", post(facturas::regenerar_link_pago))
+        .route("/webhooks/wompi", post(facturas::webhook_wompi))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

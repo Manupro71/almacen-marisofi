@@ -481,13 +481,20 @@ function renderFacturaCard(f) {
       ? '<span class="badge badge-ok">DEVUELTO</span>'
       : '<span class="badge badge-muted">ANULADO</span>';
 
+  const pagoTag =
+    f.estado === 'ANULADO'
+      ? ''
+      : f.pago_estado === 'PAGADO'
+      ? '<span class="badge badge-ok">PAGADO</span>'
+      : '<span class="badge badge-muted">Sin pagar</span>';
+
   const resumenItems = f.items.map((i) => `${i.nombre_vestuario} (x${i.cantidad})`).join(', ');
 
   return `
     <article class="invoice-card ${f.esta_vencida ? 'overdue' : ''}" onclick="openFacturaModal(${f.id})">
       <div class="invoice-head">
         <span class="invoice-num">${escapeHtml(f.numero_factura)}</span>
-        ${badge}
+        <div style="display:flex;gap:5px;align-items:center;">${pagoTag}${badge}</div>
       </div>
       <div class="invoice-client">${escapeHtml(f.cliente_nombre)}</div>
       <div class="invoice-dates">
@@ -545,21 +552,31 @@ async function openFacturaModal(id) {
     const nequiNum = (state.config.nequi_numero || '').trim();
 
     let payBoxHtml = '';
-    if (linkPago || nequiNum || state.config.wompi_activo) {
+    if (f.pago_estado === 'PAGADO' || linkPago || nequiNum || state.config.wompi_activo) {
+      const detallePago = [
+        f.pago_metodo ? `Método: ${escapeHtml(f.pago_metodo)}` : null,
+        f.pago_referencia ? `Ref: ${escapeHtml(f.pago_referencia)}` : null,
+        f.pago_fecha ? `Fecha: ${escapeHtml(f.pago_fecha)}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
       payBoxHtml = `
-        <div class="pay-box">
+        <div class="pay-box" ${f.pago_estado === 'PAGADO' ? 'style="background:#e7f7ef;border-color:#a7e3c5;"' : ''}>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <strong>Pago (Nequi / PSE)</strong>
             ${pagoBadge}
           </div>
-          ${linkPago ? `<div style="margin-top:5px;word-break:break-all;font-size:12px;"><a href="${escapeHtml(linkPago)}" target="_blank" style="color:#7c1d43;font-weight:700">${escapeHtml(linkPago)}</a></div>` : ''}
-          ${nequiNum ? `<div style="margin-top:4px;font-size:12px;">Nequi: <strong>${escapeHtml(nequiNum)}</strong></div>` : ''}
+          ${f.pago_estado === 'PAGADO' && detallePago ? `<div style="margin-top:5px;font-size:12px;color:#065f46;font-weight:600;">${detallePago}</div>` : ''}
+          ${f.pago_estado !== 'PAGADO' && linkPago ? `<div style="margin-top:5px;word-break:break-all;font-size:12px;"><a href="${escapeHtml(linkPago)}" target="_blank" style="color:#7c1d43;font-weight:700">${escapeHtml(linkPago)}</a></div>` : ''}
+          ${f.pago_estado !== 'PAGADO' && nequiNum ? `<div style="margin-top:4px;font-size:12px;">Nequi: <strong>${escapeHtml(nequiNum)}</strong></div>` : ''}
+          ${f.pago_estado !== 'PAGADO' ? `
           <div class="pay-box-actions">
             ${linkPago ? `<a class="btn-primary" href="${escapeHtml(linkPago)}" target="_blank">Abrir Link de Pago</a>` : ''}
             ${linkPago ? `<button type="button" class="btn-outline" onclick="copiarTexto('${escapeHtml(linkPago).replace(/'/g, "\\'")}', 'Link de pago copiado')">Copiar Link</button>` : ''}
             ${!linkPago && state.config.wompi_activo ? `<button type="button" class="btn-primary" id="btnGenWompi" onclick="regenerarLinkPago(${f.id}, this)">Generar Link Nequi/PSE</button>` : ''}
             ${nequiNum ? `<button type="button" class="btn-outline" onclick="copiarTexto('${escapeHtml(nequiNum).replace(/'/g, "\\'")}', 'Número Nequi copiado')">Copiar Nequi</button>` : ''}
-          </div>
+          </div>` : ''}
         </div>`;
     }
 
@@ -799,9 +816,14 @@ async function openSettingsModal() {
     $('cfgPie').value = cfg.mensaje_pie;
     $('cfgNequi').value = cfg.nequi_numero || '';
     $('cfgLinkPago').value = cfg.link_pago_base || '';
-    $('wompiStatusBadge').innerHTML = cfg.wompi_activo
+    const webhookUrl = `${window.location.origin}/api/webhooks/wompi`;
+    const wompiLine = cfg.wompi_activo
       ? '<strong>Wompi automático activo:</strong> cada factura genera su link único para Nequi, PSE y Tarjetas.'
-      : '<strong>Modo manual:</strong> pon tu número Nequi abajo. Para links automáticos con monto exacto (Nequi/PSE), agrega <code>WOMPI_PRIVATE_KEY</code> en Render.';
+      : '<strong>Modo manual:</strong> pon tu número Nequi abajo. Para links automáticos, agrega <code>WOMPI_PRIVATE_KEY</code> en Render.';
+    const webhookLine = cfg.wompi_webhook_activo
+      ? '<div style="margin-top:6px;color:#065f46;"><strong>✓ Webhook automático activo:</strong> las facturas se marcan PAGADAS al instante cuando el cliente paga.</div>'
+      : `<div style="margin-top:6px;"><strong>Webhook automático:</strong> pega esta URL en Wompi (Desarrolladores → Eventos) y agrega <code>WOMPI_EVENTS_SECRET</code> en Render:<br><code style="word-break:break-all;">${escapeHtml(webhookUrl)}</code> <button type="button" class="chip" style="margin-top:4px;" onclick="copiarTexto('${escapeHtml(webhookUrl)}', 'URL de Webhook copiada')">Copiar URL</button></div>`;
+    $('wompiStatusBadge').innerHTML = wompiLine + webhookLine;
     openModal('modalSettings');
   } catch (err) {
     showToast(err.message, true);

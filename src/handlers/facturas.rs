@@ -7,11 +7,12 @@ use crate::models::{
 use crate::pagos;
 use axum::{
     extract::{Path, Query, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse},
     Json,
 };
 use chrono::{Local, NaiveDate};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 fn hoy_iso() -> String {
@@ -26,7 +27,7 @@ pub async fn cargar_factura_por_id(db: &DbBackend, id: i64) -> Result<Factura, A
                     telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
                     cliente_documento, fecha_alquiler, fecha_devolucion, fecha_devuelto_real,
                     estado, subtotal, descuento, deposito_total, total, notas, creado_en,
-                    link_pago, pago_estado
+                    link_pago, pago_estado, wompi_link_id, pago_metodo, pago_referencia, pago_fecha
              FROM facturas WHERE id = ?1",
             vec![DbVal::Int(id)],
         )
@@ -61,6 +62,10 @@ pub async fn cargar_factura_por_id(db: &DbBackend, id: i64) -> Result<Factura, A
         creado_en: row.string(19)?,
         link_pago: row.string(20)?,
         pago_estado: row.string(21)?,
+        wompi_link_id: row.string(22)?,
+        pago_metodo: row.string(23)?,
+        pago_referencia: row.string(24)?,
+        pago_fecha: row.opt_string(25)?,
         items: Vec::new(),
     };
 
@@ -220,7 +225,12 @@ pub async fn crear_factura(
         ));
     }
 
-    let config = get_configuracion(&state.db, state.wompi_private_key.is_some()).await?;
+    let config = get_configuracion(
+        &state.db,
+        state.wompi_private_key.is_some(),
+        state.wompi_events_secret.is_some(),
+    )
+    .await?;
 
     // Validar primero todos los ítems antes de descontar stock
     let mut detalles_validados = Vec::new();
@@ -324,7 +334,7 @@ pub async fn crear_factura(
     // Generar link de pago automático en Wompi (Nequi + PSE + Tarjetas) si está configurado,
     // o usar el link de pago fijo configurado en Ajustes.
     let monto_cobro = total + deposito_total;
-    let link_pago = if let Some(ref wompi_key) = state.wompi_private_key {
+    let (link_pago, wompi_link_id) = if let Some(ref wompi_key) = state.wompi_private_key {
         match pagos::crear_link_wompi(
             wompi_key,
             &numero_factura,
@@ -334,18 +344,18 @@ pub async fn crear_factura(
         )
         .await
         {
-            Ok(url) => url,
+            Ok(creado) => (creado.url, creado.id),
             Err(err) => {
                 tracing::warn!(
                     "No se pudo generar link Wompi para {}: {}",
                     numero_factura,
                     err
                 );
-                config.link_pago_base.clone()
+                (config.link_pago_base.clone(), String::new())
             }
         }
     } else {
-        config.link_pago_base.clone()
+        (config.link_pago_base.clone(), String::new())
     };
 
     state
@@ -356,8 +366,8 @@ pub async fn crear_factura(
                 telefono_almacen, direccion_almacen, cliente_nombre, cliente_telefono,
                 cliente_documento, fecha_alquiler, fecha_devolucion, estado,
                 subtotal, descuento, deposito_total, total, notas, creado_en,
-                idempotency_key, link_pago, pago_estado
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ACTIVO', ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, 'PENDIENTE')",
+                idempotency_key, link_pago, wompi_link_id, pago_estado
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ACTIVO', ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 'PENDIENTE')",
             vec![
                 DbVal::Text(numero_factura.clone()),
                 DbVal::Text(codigo_verificacion),
@@ -378,6 +388,7 @@ pub async fn crear_factura(
                 DbVal::Text(now),
                 DbVal::from(idem_key),
                 DbVal::Text(link_pago),
+                DbVal::Text(wompi_link_id),
             ],
         )
         .await?;
@@ -551,7 +562,7 @@ pub async fn regenerar_link_pago(
     })?;
 
     let monto_cobro = factura.total + factura.deposito_total;
-    let url = pagos::crear_link_wompi(
+    let creado = pagos::crear_link_wompi(
         wompi_key,
         &factura.numero_factura,
         &factura.nombre_almacen,
@@ -564,12 +575,119 @@ pub async fn regenerar_link_pago(
     state
         .db
         .execute(
-            "UPDATE facturas SET link_pago = ?1 WHERE id = ?2",
-            vec![DbVal::Text(url), DbVal::Int(id)],
+            "UPDATE facturas SET link_pago = ?1, wompi_link_id = ?2 WHERE id = ?3",
+            vec![
+                DbVal::Text(creado.url),
+                DbVal::Text(creado.id),
+                DbVal::Int(id),
+            ],
         )
         .await?;
 
     Ok(Json(cargar_factura_por_id(&state.db, id).await?))
+}
+
+/// Receptor oficial de Eventos (Webhook) de Wompi Colombia.
+/// Verifica la firma criptográfica SHA-256 con `WOMPI_EVENTS_SECRET` y marca
+/// automáticamente la factura como PAGADA cuando `transaction.status == "APPROVED"`.
+pub async fn webhook_wompi(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, AppError> {
+    let secret = state.wompi_events_secret.as_deref().ok_or_else(|| {
+        AppError::BadRequest(
+            "WOMPI_EVENTS_SECRET no está configurado en el servidor".to_string(),
+        )
+    })?;
+
+    let header_checksum = headers
+        .get("x-event-checksum")
+        .and_then(|h| h.to_str().ok());
+
+    if !pagos::verificar_firma_wompi(&payload, header_checksum, secret) {
+        tracing::warn!("Webhook Wompi rechazado: firma SHA-256 inválida");
+        return Err(AppError::Unauthorized(
+            "Firma de evento Wompi inválida".to_string(),
+        ));
+    }
+
+    let event = payload
+        .get("event")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+
+    if event != "transaction.updated" {
+        return Ok(Json(json!({ "ok": true, "ignored": event })));
+    }
+
+    let tx = match payload.get("data").and_then(|d| d.get("transaction")) {
+        Some(t) => t,
+        None => return Ok(Json(json!({ "ok": true, "ignored": "sin transacción" }))),
+    };
+
+    let status = tx.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    let payment_link_id = tx
+        .get("payment_link_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    if status != "APPROVED" {
+        return Ok(Json(json!({ "ok": true, "status": status })));
+    }
+
+    let Some(link_id) = payment_link_id else {
+        return Ok(Json(json!({ "ok": true, "ignored": "sin payment_link_id" })));
+    };
+
+    let tx_id = tx
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let metodo = tx
+        .get("payment_method_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("WOMPI")
+        .to_string();
+    let expected_url = format!("https://checkout.wompi.co/l/{}", link_id);
+    let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let affected = state
+        .db
+        .execute(
+            "UPDATE facturas
+             SET pago_estado = 'PAGADO',
+                 pago_metodo = ?1,
+                 pago_referencia = ?2,
+                 pago_fecha = ?3,
+                 wompi_link_id = ?4
+             WHERE wompi_link_id = ?4 OR link_pago = ?5",
+            vec![
+                DbVal::Text(metodo.clone()),
+                DbVal::Text(tx_id.clone()),
+                DbVal::Text(now),
+                DbVal::Text(link_id.to_string()),
+                DbVal::Text(expected_url),
+            ],
+        )
+        .await?;
+
+    tracing::info!(
+        "Webhook Wompi APPROVED procesado: link_id={}, tx_id={}, metodo={}, facturas_actualizadas={}",
+        link_id,
+        tx_id,
+        metodo,
+        affected
+    );
+
+    Ok(Json(json!({
+        "ok": true,
+        "updated": affected,
+        "payment_link_id": link_id,
+        "transaction_id": tx_id
+    })))
 }
 
 fn escape_html(s: &str) -> String {
@@ -584,7 +702,12 @@ pub async fn factura_html(
     Path(id): Path<i64>,
 ) -> Result<Html<String>, AppError> {
     let factura = cargar_factura_por_id(&state.db, id).await?;
-    let config = get_configuracion(&state.db, state.wompi_private_key.is_some()).await?;
+    let config = get_configuracion(
+        &state.db,
+        state.wompi_private_key.is_some(),
+        state.wompi_events_secret.is_some(),
+    )
+    .await?;
     let moneda = escape_html(&config.moneda);
 
     let mut rows_html = String::new();
@@ -800,24 +923,46 @@ pub async fn factura_html(
         },
         pago_box_html = {
             let mut parts = Vec::new();
-            if !factura.link_pago.is_empty() {
-                let url_esc = escape_html(&factura.link_pago);
+            if factura.pago_estado == "PAGADO" {
+                let detalle = [
+                    (!factura.pago_metodo.is_empty()).then(|| format!("Método: {}", escape_html(&factura.pago_metodo))),
+                    (!factura.pago_referencia.is_empty()).then(|| format!("Ref: {}", escape_html(&factura.pago_referencia))),
+                    factura.pago_fecha.as_ref().map(|d| format!("Fecha: {}", escape_html(d))),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ");
                 parts.push(format!(
-                    "<div><strong>Link de pago (Nequi / PSE / Tarjetas):</strong><br><a href=\"{u}\" target=\"_blank\" style=\"color:#7c1d43;word-break:break-all;font-weight:700;\">{u}</a></div>",
-                    u = url_esc
+                    "<div style=\"color:#065f46;font-weight:700;\">✓ PAGO CONFIRMADO{}</div>",
+                    if detalle.is_empty() { String::new() } else { format!(" ({})", detalle) }
                 ));
-            }
-            if !config.nequi_numero.is_empty() {
-                parts.push(format!(
-                    "<div style=\"margin-top:6px;\"><strong>Transferencia directa Nequi:</strong> {}</div>",
-                    escape_html(&config.nequi_numero)
-                ));
+            } else {
+                if !factura.link_pago.is_empty() {
+                    let url_esc = escape_html(&factura.link_pago);
+                    parts.push(format!(
+                        "<div><strong>Link de pago (Nequi / PSE / Tarjetas):</strong><br><a href=\"{u}\" target=\"_blank\" style=\"color:#7c1d43;word-break:break-all;font-weight:700;\">{u}</a></div>",
+                        u = url_esc
+                    ));
+                }
+                if !config.nequi_numero.is_empty() {
+                    parts.push(format!(
+                        "<div style=\"margin-top:6px;\"><strong>Transferencia directa Nequi:</strong> {}</div>",
+                        escape_html(&config.nequi_numero)
+                    ));
+                }
             }
             if parts.is_empty() {
                 String::new()
             } else {
+                let bg = if factura.pago_estado == "PAGADO" {
+                    "background:#e7f7ef;border:1px solid #a7e3c5;"
+                } else {
+                    "background:#fdf6e7;border:1px solid #ead4a3;"
+                };
                 format!(
-                    "<div style=\"margin-top:16px;padding:14px;background:#fdf6e7;border:1px solid #ead4a3;border-radius:10px;font-size:13px;\">{}</div>",
+                    "<div style=\"margin-top:16px;padding:14px;{}border-radius:10px;font-size:13px;\">{}</div>",
+                    bg,
                     parts.join("")
                 )
             }

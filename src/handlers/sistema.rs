@@ -23,7 +23,11 @@ pub async fn health() -> Json<Value> {
 pub async fn dashboard(
     State(state): State<AppState>,
 ) -> Result<Json<ResumenDashboard>, AppError> {
-    let config = get_configuracion(&state.db, state.wompi_private_key.is_some()).await?;
+    let config = get_configuracion(
+            &state.db,
+            state.wompi_private_key.is_some(),
+            state.wompi_events_secret.is_some(),
+        ).await?;
     let hoy = Local::now().format("%Y-%m-%d").to_string();
     let mes_prefijo = format!("{}%", Local::now().format("%Y-%m"));
 
@@ -148,7 +152,11 @@ pub async fn obtener_configuracion(
     State(state): State<AppState>,
 ) -> Result<Json<ConfiguracionAlmacen>, AppError> {
     Ok(Json(
-        get_configuracion(&state.db, state.wompi_private_key.is_some()).await?,
+        get_configuracion(
+            &state.db,
+            state.wompi_private_key.is_some(),
+            state.wompi_events_secret.is_some(),
+        ).await?,
     ))
 }
 
@@ -197,7 +205,11 @@ pub async fn actualizar_configuracion(
         .await?;
 
     Ok(Json(
-        get_configuracion(&state.db, state.wompi_private_key.is_some()).await?,
+        get_configuracion(
+            &state.db,
+            state.wompi_private_key.is_some(),
+            state.wompi_events_secret.is_some(),
+        ).await?,
     ))
 }
 

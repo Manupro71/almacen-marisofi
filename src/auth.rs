@@ -70,6 +70,7 @@ pub async fn require_auth(
         || path == "/auth/status"
         || path == "/auth/login"
         || path == "/auth/logout"
+        || path == "/webhooks/wompi"
     {
         return Ok(next.run(req).await);
     }

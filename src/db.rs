@@ -263,6 +263,7 @@ pub struct AppState {
     pub backups_dir: PathBuf,
     pub auth: AuthConfig,
     pub wompi_private_key: Option<String>,
+    pub wompi_events_secret: Option<String>,
 }
 
 struct Migration {
@@ -357,6 +358,17 @@ Migration {
         "ALTER TABLE configuracion ADD COLUMN nequi_numero TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE configuracion ADD COLUMN link_pago_base TEXT NOT NULL DEFAULT ''",
     ],
+},
+Migration {
+    version: 3,
+    name: "facturas_wompi_webhook",
+    statements: &[
+        "ALTER TABLE facturas ADD COLUMN wompi_link_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN pago_metodo TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN pago_referencia TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE facturas ADD COLUMN pago_fecha TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_facturas_wompi_link_id ON facturas(wompi_link_id)",
+    ],
 }];
 
 pub async fn init_db(
@@ -440,6 +452,7 @@ async fn run_migrations(db: &DbBackend) -> Result<(), AppError> {
 pub async fn get_configuracion(
     db: &DbBackend,
     wompi_activo: bool,
+    wompi_webhook_activo: bool,
 ) -> Result<ConfiguracionAlmacen, AppError> {
     let row = db
         .query_opt(
@@ -462,6 +475,7 @@ pub async fn get_configuracion(
         nequi_numero: row.string(7)?,
         link_pago_base: row.string(8)?,
         wompi_activo,
+        wompi_webhook_activo,
     })
 }
 

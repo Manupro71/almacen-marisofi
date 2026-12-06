@@ -36,6 +36,10 @@ async fn main() {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let wompi_events_secret = std::env::var("WOMPI_EVENTS_SECRET")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let admin_user = std::env::var("ADMIN_USER").unwrap_or_else(|_| "marisofi".to_string());
     let admin_password = std::env::var("ADMIN_PASSWORD").ok();
     let auth = build_auth_config(admin_user, admin_password);
@@ -55,6 +59,7 @@ async fn main() {
         backups_dir,
         auth: auth.clone(),
         wompi_private_key: wompi_private_key.clone(),
+        wompi_events_secret: wompi_events_secret.clone(),
     };
 
     let router = build_router(state, static_dir);
@@ -92,6 +97,14 @@ async fn main() {
             "Activo (links Nequi / PSE automáticos)"
         } else {
             "Manual (Nequi / link configurado en Ajustes)"
+        }
+    );
+    println!(
+        "  Webhook Wompi  : {}",
+        if wompi_events_secret.is_some() {
+            "Activo (actualización automática de pagos)"
+        } else {
+            "Pendiente (configura WOMPI_EVENTS_SECRET)"
         }
     );
     println!("============================================================");

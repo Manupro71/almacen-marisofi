@@ -103,7 +103,11 @@ pub struct Factura {
     pub notas: String,
     pub creado_en: String,
     pub link_pago: String,
+    pub wompi_link_id: String,
     pub pago_estado: String,
+    pub pago_metodo: String,
+    pub pago_referencia: String,
+    pub pago_fecha: Option<String>,
     pub items: Vec<FacturaItem>,
 }
 
@@ -166,6 +170,8 @@ pub struct ConfiguracionAlmacen {
     pub link_pago_base: String,
     #[serde(default)]
     pub wompi_activo: bool,
+    #[serde(default)]
+    pub wompi_webhook_activo: bool,
 }
 
 #[derive(Debug, Serialize)]
