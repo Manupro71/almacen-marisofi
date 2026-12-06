@@ -1,4 +1,4 @@
-const CACHE_NAME = 'marisofi-v6';
+const CACHE_NAME = 'marisofi-v7';
 const ASSETS = [
   '/',
   '/index.html',
@@ -7,6 +7,7 @@ const ASSETS = [
   '/catalogo.html',
   '/catalogo.css',
   '/catalogo.js',
+  '/logo-marisofi.jpg',
   '/manifest.json',
   '/icon.svg',
 ];

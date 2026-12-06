@@ -1040,12 +1040,13 @@ pub async fn factura_html(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Factura Electrónica {num} - {almacen}</title>
 <style>
-  :root {{ --primary: #7c1d43; --accent: #c59b43; --text: #1f1a1d; --muted: #6b5f66; --bg: #f8f5f6; }}
+  :root {{ --primary: #0e3846; --accent: #ffce00; --text: #0b242d; --muted: #546b73; --bg: #f5f8f9; }}
   * {{ box-sizing: border-box; }}
   body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 16px; background: var(--bg); color: var(--text); }}
-  .invoice {{ max-width: 680px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }}
-  .header {{ background: linear-gradient(135deg, #7c1d43 0%, #4d102a 100%); color: #fff; padding: 24px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }}
-  .brand h1 {{ margin: 0; font-size: 24px; letter-spacing: -0.02em; }}
+  .invoice {{ max-width: 680px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 30px rgba(14,56,70,0.1); }}
+  .header {{ background: linear-gradient(135deg, #0e3846 0%, #07212b 100%); color: #fff; border-bottom: 3px solid #ffce00; padding: 22px 24px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }}
+  .brand-logo-inv {{ height: 42px; width: auto; max-width: 170px; object-fit: contain; display: block; margin-bottom: 8px; border-radius: 8px; }}
+  .brand h1 {{ margin: 0; font-size: 22px; letter-spacing: -0.02em; color: #ffce00; }}
   .brand p {{ margin: 4px 0 0; font-size: 12px; opacity: 0.9; }}
   .doc-meta {{ text-align: right; }}
   .doc-meta .label {{ font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85; }}
@@ -1060,7 +1061,7 @@ pub async fn factura_html(
   .box {{ background: #faf7f8; border: 1px solid #ede5e8; border-radius: 10px; padding: 12px; }}
   .box .k {{ font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 600; }}
   .box .v {{ font-size: 15px; font-weight: 700; margin-top: 4px; }}
-  .box.highlight {{ border-color: #e6c6cf; background: #fff5f7; }}
+  .box.highlight {{ border-color: #b7d3dc; background: #eaf3f6; }}
   .box.highlight .v {{ color: var(--primary); }}
   table {{ width: 100%; border-collapse: collapse; margin: 12px 0 18px; }}
   th {{ text-align: left; font-size: 11px; text-transform: uppercase; color: var(--muted); border-bottom: 2px solid #ede5e8; padding: 8px 6px; }}
@@ -1087,6 +1088,7 @@ pub async fn factura_html(
   <div class="invoice">
     <div class="header">
       <div class="brand">
+        <img class="brand-logo-inv" src="/logo-marisofi.jpg" alt="{almacen}" onerror="this.style.display='none'">
         <h1>{almacen}</h1>
         <p>Factura Electrónica de Alquiler de Vestuarios</p>
         {info_extra_html}
@@ -1253,7 +1255,7 @@ pub async fn factura_html(
                 if !factura.link_pago.is_empty() {
                     let url_esc = escape_html(&factura.link_pago);
                     parts.push(format!(
-                        "<div><strong>Link de pago (Nequi / PSE / Tarjetas):</strong><br><a href=\"{u}\" target=\"_blank\" style=\"color:#7c1d43;word-break:break-all;font-weight:700;\">{u}</a></div>",
+                        "<div><strong>Link de pago (Nequi / PSE / Tarjetas):</strong><br><a href=\"{u}\" target=\"_blank\" style=\"color:#0e3846;word-break:break-all;font-weight:700;\">{u}</a></div>",
                         u = url_esc
                     ));
                 }

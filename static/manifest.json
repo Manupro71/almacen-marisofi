@@ -4,8 +4,8 @@
   "description": "Sistema de gestión de inventarios y facturación electrónica de vestuarios de baile",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#7c1d43",
-  "theme_color": "#7c1d43",
+  "background_color": "#0e3846",
+  "theme_color": "#0e3846",
   "orientation": "portrait-primary",
   "icons": [
     {

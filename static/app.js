@@ -591,7 +591,7 @@ async function openFacturaModal(id) {
             ${pagoBadge}
           </div>
           ${f.pago_estado === 'PAGADO' && detallePago ? `<div style="margin-top:5px;font-size:12px;color:#065f46;font-weight:600;">${detallePago}</div>` : ''}
-          ${f.pago_estado !== 'PAGADO' && linkPago ? `<div style="margin-top:5px;word-break:break-all;font-size:12px;"><a href="${escapeHtml(linkPago)}" target="_blank" style="color:#7c1d43;font-weight:700">${escapeHtml(linkPago)}</a></div>` : ''}
+          ${f.pago_estado !== 'PAGADO' && linkPago ? `<div style="margin-top:5px;word-break:break-all;font-size:12px;"><a href="${escapeHtml(linkPago)}" target="_blank" style="color:#0e3846;font-weight:700">${escapeHtml(linkPago)}</a></div>` : ''}
           ${f.pago_estado !== 'PAGADO' && nequiNum ? `<div style="margin-top:4px;font-size:12px;">Nequi: <strong>${escapeHtml(nequiNum)}</strong></div>` : ''}
           ${f.pago_estado !== 'PAGADO' ? `
           <div class="pay-box-actions">
@@ -685,7 +685,7 @@ async function openFacturaModal(id) {
             </div>
             <div class="receipt-cell due" style="grid-column: span 2;">
               <span>Fecha para Devolver</span>
-              <strong style="color:#7c1d43">${escapeHtml(f.fecha_devolucion)}</strong>
+              <strong style="color:#0e3846">${escapeHtml(f.fecha_devolucion)}</strong>
               ${f.fecha_devuelto_real ? `<div style="font-size:11px;color:#0d7a50">Devuelto el: ${escapeHtml(f.fecha_devuelto_real)}</div>` : ''}
             </div>
           </div>
@@ -1005,7 +1005,7 @@ async function openSolicitudModal(id) {
             <div class="receipt-cell">
               <span>Fechas solicitadas</span>
               <strong>${escapeHtml(s.fecha_evento)}</strong>
-              <div style="font-size:11px;color:#7c1d43;font-weight:700;">Devolver: ${escapeHtml(s.fecha_devolucion)}</div>
+              <div style="font-size:11px;color:#0e3846;font-weight:700;">Devolver: ${escapeHtml(s.fecha_devolucion)}</div>
             </div>
           </div>
 
